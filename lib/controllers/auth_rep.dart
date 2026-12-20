@@ -320,8 +320,9 @@ class AuthenController extends GetxController {
           }
         },
         codeSent: (id, resendToken) {
-          if (requestVersion != _phoneRequestVersion || completed.isCompleted)
+          if (requestVersion != _phoneRequestVersion || completed.isCompleted) {
             return;
+          }
           verificationId.value = id;
           _resendToken = resendToken;
           finish(true);
@@ -331,8 +332,9 @@ class AuthenController extends GetxController {
           verificationId.value = id;
         },
         verificationFailed: (e) {
-          if (requestVersion != _phoneRequestVersion || completed.isCompleted)
+          if (requestVersion != _phoneRequestVersion || completed.isCompleted) {
             return;
+          }
           buildSnackError(desc: firebaseAuthErrorKey(e.code).tr);
           finish(false);
         },

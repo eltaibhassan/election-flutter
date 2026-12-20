@@ -132,8 +132,9 @@ class VoterController extends GetxController {
 
   Future<bool> getVoters({Map<String, dynamic>? query}) {
     final normalized = <String, dynamic>{...?query, 'q': query?['q'] ?? ''};
-    if (_listPending != null && mapEquals(normalized, _pendingQuery))
+    if (_listPending != null && mapEquals(normalized, _pendingQuery)) {
       return _listPending!;
+    }
     _pendingQuery = normalized;
     late final Future<bool> pending;
     pending = _loadVoters(query: normalized).whenComplete(() {

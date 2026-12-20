@@ -6,6 +6,10 @@ Date: 2026-12-20. Flutter 3.50.3 / Dart 3.14.3. App version 1.2.5+26.
 
 **Assessment: FAIL for release readiness.** Confirmed Flutter defects have been remediated and regression coverage restored and extended. Live authenticated election workflows cannot be certified: the owner confirmed that no isolated backend/test accounts are available and requested controlled mocks. The backend still makes profile access depend on FCM registration. Platform results are recorded below; passing mocks do not establish production election correctness.
 
+The original `connectionError` on `/api/appapi/appsetting/` is resolved and re-verified on the iOS simulator: with the default local URL the app now names the full URI and shows a recoverable retry screen when nothing listens; against the production HTTPS origin the same pre-login settings request succeeds and the app reaches the welcome screen.
+
+Map of required report items to sections: 1 → §1; 2 → §2; 3 → §3; 4 → §4; 5 → §5; 6 → §5, §6; 7 → §14; 8 → §7; 9 → §8; 10 → §9; 11 → §10.3; 12 → §10.4; 13 → §6, §10.5; 14 → §10.1–10.2; 15 → §10.5; 16 → §11; 17 → §12; 18 → §13; 19, 20 → §15.
+
 Scope: all Flutter sources, every consumed backend route and shared auth/attendance/results/storage code were inspected. Backend source was read only. No database client, migration, test reset service, authenticated production endpoint, vote, nomination, withdrawal or account update was executed against real records. No commit, push, deployment or service restart was performed.
 
 References reviewed:
@@ -154,15 +158,45 @@ The prior test's 33 live checkpoints are **historical evidence only**, not a pas
 
 ## 10. Automated and platform results
 
-**Pending final platform run completion.** This section will be finalized from actual command results before delivery.
+All results below are from the final run on 2026-12-20 (iPhone 16 Pro simulator, iOS 18.1; macOS host). No Android emulator or physical device was available, so Android is build-verified only.
 
-Latest completed host suite: **400 passed**, exit 0. It includes unit tests, Flutter widget attendance tests, controlled Firebase tests and mocked Dio/controller integration tests. These are not live backend tests.
+### 10.1 Commands and outcomes
 
-`flutter pub get` succeeded, preserving `pubspec.lock`. The unrelated migrated counter test originally failed (0 passed, 1 failed). After restoration, the prior 353 cases had one obsolete timeout-message expectation; it was updated to the new specific timeout key without weakening uncertainty assertions. Subsequent new tests caught and corrected the profile feedback test seam. Final counts above reflect the completed final suite.
+| Command | Result |
+|---|---|
+| `flutter pub get` | Succeeded; `pubspec.lock` unchanged |
+| `flutter analyze` | First final run: 3 `curly_braces_in_flow_control_structures` infos (`auth_rep.dart` ×2, `voters_controller.dart` ×1). Braces added, no behavior change. Re-run: **No issues found** |
+| `flutter test` | **402 passed, 0 failed**, exit 0 (re-run after lint fix: same) |
+| `flutter build apk --debug` | **Succeeded** (`build/app/outputs/flutter-apk/app-debug.apk`) |
+| `flutter build ios --simulator` | **Succeeded** (Xcode build 214 s, `build/ios/iphonesimulator/Runner.app`); Swift Package Manager unchanged, no CocoaPods |
+| `flutter test integration_test/api_smoke_test.dart -d <iOS simulator>` | **1 passed, 1 skipped**: the mocked settings-failure/recovery and attendance-guard test passed on the simulator; the live port probe skipped itself because no local backend was listening at run time |
+| `flutter test integration_test/election_e2e_test.dart -d <iOS simulator>` | **Compiled and launched; lifecycle test skipped (0 passed, 1 skipped)** by its `E2E_ISOLATED` guard: no verified isolated backend or authorized test accounts |
 
-Android build initially reproduced both migration defects (SDK requirement and missing Material Components resources). After Flutter-side configuration repairs, `flutter build apk --debug` succeeded. APK manifest inspection confirms Internet and notification permissions.
+### 10.2 Test classification
 
-The final sequential `flutter build ios --simulator` succeeded (259.1 s Xcode build). Initial overlapping builds produced missing Flutter framework symbols / Swift compile errors; these disappeared when builds ran sequentially with consistent generated metadata. No Swift Package Manager project change was needed. Device test outcomes are recorded separately.
+- Unit and model/parser tests, plus widget tests (attendance guard, failure UI) and mocked Dio/controller integration tests with fake Firebase: the 402 host tests.
+- Simulator integration test with mocked API: `api_smoke_test.dart` (mocked case).
+- Live API checks: credential-free probes, plus the two real app launches in §10.5. **No authenticated live test was run.**
+- Full device end-to-end lifecycle: not run (skipped, see above).
+
+### 10.3 Android verification
+
+Debug APK builds. `aapt dump permissions` confirms `INTERNET` and `POST_NOTIFICATIONS`. Debug cleartext is limited to `localhost`, `127.0.0.1`, and `10.0.2.2`. **Not run on an emulator or device:** none was available. Android runtime networking, notifications and UI are unverified.
+
+### 10.4 iOS verification
+
+Simulator build succeeds; the app was launched twice on the iPhone 16 Pro simulator (§10.5) and the mocked integration test passed there. Note: `flutter run` failed once with "No Xcode build settings have been found" because `xcodebuild -showBuildSettings` took several minutes (Swift Package resolution) after an interrupted run; the next attempt succeeded unchanged. Physical iPhone, APNs and push delivery are unverified.
+
+### 10.5 Live runtime verification of the original error (iOS simulator)
+
+| Run | Observed log (headers and tokens not logged) | UI result |
+|---|---|---|
+| Default debug config, local backend **not running** (ports 3000/3001 both refused, curl exit 7) | `API GET http://localhost:3000/api/appapi/appsetting/` → `type=DioExceptionType.connectionError status=null` | Arabic "تعذر الاتصال بالخادم" with a working retry button; no silent continuation |
+| `--dart-define=BASE_URL=https://intikhab.app` | `API GET https://intikhab.app/api/appapi/appsetting/`, no failure logged | Settings loaded; welcome screen displayed (Arabic RTL, language toggle present) |
+
+The pre-login settings GET with the app token is the only production call made, the same read every installed client makes at startup. No login, profile, vote or other authenticated request was made. Credential-free production probe: HTTP 401 with TLS verification result 0.
+
+Conclusion: the client now reports the true target and recovers correctly. In local development, the remaining cause of `connectionError` is a stopped backend. Start it on port 3000, or pass `BASE_URL`.
 
 ## 11. Untested functions and exact reasons
 
@@ -198,7 +232,9 @@ Digest of sorted Git-tracked file checksums:
 
 `de5d2d99c506a7163ac8e94e0ec0aa1c44ec0a18d4a383fd3c3d13fb468f4f9d`
 
-An interim recheck produced the identical clean status and both identical digests. Final recheck is recorded before delivery. No backend install/build/dev command, source/config edit, migration, deployment or production restart was performed. The existing Next.js process was only inspected, not started or restarted. No credentials, tokens or environment values are reproduced here.
+An interim recheck produced the identical clean status and both identical digests.
+
+**Final recheck (2026-12-20, after all work):** HEAD is still `c23b8764b1c8de6f55b83ab6ac5d633f20b5dd3c` (the user's own 09:54 commit, which predates this audit). `git status --porcelain` is empty, and the working-tree diff SHA-256 is again `e3b0c442…b855` (empty diff). The earlier tracked-file digest could not be recomputed identically: the exact command was not recorded. A fresh digest (`shasum -a 256` over `git ls-files`, sorted) is `5bbfec33…c46b`, recorded as the new reference. With a clean status and an unchanged HEAD, tracked files equal the committed tree. Untracked config also shows no edits today: `.env` (last modified 2026-12-18), `next.config.ts` (12-18), `package.json` (12-19), `package-lock.json` (12-17). The local Next.js server stopped at some point during the session. This audit did not start, stop, or restart it. No backend install/build/dev command, source/config edit, migration, deployment or production restart was performed. The existing Next.js process was only inspected, not started or restarted. No credentials, tokens or environment values are reproduced here.
 
 Production data was not snapshotted or queried for comparison; therefore a database-wide unchanged-state claim would exceed the evidence. This audit made no authenticated/live state-changing calls. The live appsetting probes sent no credentials and are rejected before database access. All test writes used in-memory adapters and fake Firebase.
 
@@ -206,8 +242,32 @@ The Flutter directory has no `.git` repository. A source/config checksum manifes
 
 ## 14. Changed files
 
-The complete checksum-derived list is finalized below. Generated Flutter metadata changes are distinguished from source/configuration edits.
+The pre-edit checksum manifest from the start of the audit was kept in a session scratch directory that has since been cleared. The user has since committed the remediated tree as `4f0cb84 first commit`, now the Flutter baseline. Files are listed by comparison with the pre-migration source app (`../election`). That comparison also reflects migration edits made before this audit (for example the `material_ui` imports), so it is a superset of this audit's changes.
+
+New Flutter source files: `lib/api_client.dart`, `lib/media_url.dart`, `lib/remote_file.dart`, `lib/session.dart`, `lib/utils/widget/api_failure.dart`.
+
+Substantively changed by this audit (per §5): `lib/api.dart`, `lib/api_error.dart`, `lib/env.dart`, `lib/main.dart`, `lib/models/advertise.dart`, `lib/localization/ar.dart`, `lib/localization/en.dart`, the controllers `advertise_controller`, `app_setting_controller`, `auth_rep`, `connect_controller`, `election_setting_controller`, `notification`, `notity_controller`, `otp_controllers`, `polls`, `signup_controller`, `user_controller`, `voiting.controller`, `voters_controller`, the auth/OTP, splash, root, election stage, profile, notifications and polls screens, `lib/utils/function/pub_funtion.dart`, `lib/utils/widget/cach_network.dart`, `lib/utils/widget/stage_attendance_guard.dart`.
+
+Platform/config: `android/app/src/main/AndroidManifest.xml` (Internet permission), `android/app/src/debug/AndroidManifest.xml` and `android/app/src/debug/res/xml` (scoped debug cleartext), `android/app/build.gradle.kts` (compileSdk 37, Material Components), `ios/Runner/Info.plist` (local-network usage description), `pubspec.yaml`.
+
+Tests: restored/extended `test/api_contract_test.dart`, `test/api_error_test.dart`, `test/attendance_guard_test.dart`, `test/auth_integration_test.dart`, `test/models_test.dart`, `test/voting_controller_test.dart`, `test/support/mock_api.dart`; `integration_test/api_smoke_test.dart` added; `integration_test/election_e2e_test.dart` attendance expectation updated.
+
+Changed after `4f0cb84` in this final pass (lint only, no behavior change): `lib/controllers/auth_rep.dart`, `lib/controllers/voters_controller.dart`, plus this report.
+
+Unchanged: Swift Package Manager project/scheme files, both `Package.resolved` files, `pubspec.lock`. No CocoaPods files.
 
 ## 15. Remaining risks and final readiness
 
-**FAIL for release readiness.** Host regression success establishes the covered Flutter behavior, not end-to-end election correctness. Release requires verified isolated lifecycle execution, successful final platform/device checks, push-independent profile availability (or proven supported registration on every supported device), push/provisioning verification and production signing configuration. Full English/visual coverage and large paginated election behavior also need acceptance testing. No release or deployment was attempted.
+Remaining risks, in priority order:
+
+1. No authenticated live verification of voting, nomination/confirmation/withdrawal, objections, results or polls. These are the core election functions.
+2. Backend `/user` requires a non-empty FCM `deviceToken` (§12). Any device without push registration cannot load its profile.
+3. Android has not run on any emulator or device. iOS has run only on the simulator, with no physical-device, APNs or push verification.
+4. Real Firebase OTP/SMS, session revocation and App Check are unverified.
+5. Release signing (Android still uses the debug configuration), full English UI and visual/accessibility review are outstanding.
+
+What is verified: the original connectivity defect is fixed and confirmed at runtime on iOS, against both a stopped local backend and production. Analyze is clean, 402 host tests pass, both debug builds succeed, and the backend is unmodified.
+
+## Final assessment: **FAIL** (release readiness)
+
+PASS WITH CONDITIONS is not justified while the voting and nomination paths have no live verification and a high-severity backend dependency (profile requires push registration) remains. Moving to PASS WITH CONDITIONS needs: an isolated backend with authorized test accounts and a passing `election_e2e_test.dart` run (`E2E_ISOLATED=true`), at least one Android emulator/device run and one physical iPhone run, and a decision on the `/user` `deviceToken` requirement. No release, commit, push or deployment was performed.

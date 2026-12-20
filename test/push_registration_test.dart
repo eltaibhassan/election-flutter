@@ -7,8 +7,10 @@ import 'package:election/utils/function/pub_funtion.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
 
 import 'auth_integration_test.dart' show TestFirebaseAuth, TestUser;
+import 'support/mock_api.dart';
 
 /// FBA-001..FBA-004: push registration is separate from the session, scoped to
 /// one session epoch, serialized, and removed before sign-out.
@@ -291,6 +293,35 @@ void main() {
       expect(logs, isNotEmpty);
       expect(logs.join('\n'), isNot(contains('device-token')));
     });
+  });
+
+  test('wire contract with the backend: PUT/DELETE /api/appapi/device/ '
+      'with the identifier only in the JSON body', () async {
+    Get.testMode = true;
+    Get.put<AuthenController>(MockAuth());
+    final adapter = MockApiAdapter((_) => ok({'registered': true}));
+    Api.dioClient.httpClientAdapter = adapter;
+    final wired = PushRegistration(
+      fetchToken: () async => 'device-token-1',
+      tokenRefreshes: () => refreshes.stream,
+      epoch: () => SessionEpoch.value,
+    );
+    try {
+      await wired.activate();
+      adapter.respond = (_) => ok({'removed': true});
+      expect(await wired.deactivateForLogout(), isTrue);
+      expect(adapter.requests.map((r) => r.method), ['PUT', 'DELETE']);
+      for (final r in adapter.requests) {
+        expect(r.path, Paths.device);
+        expect(r.data, {'token': 'device-token-1', 'type': 'fcm_token'});
+        expect(r.queryParameters, isEmpty);
+        expect(r.uri.toString(), isNot(contains('device-token')));
+        expect(r.headers['Authorization'], 'Bearer test-id-token');
+      }
+    } finally {
+      wired.endSession();
+      Get.reset();
+    }
   });
 
   group('AuthenController.logout ordering', () {

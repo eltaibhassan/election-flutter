@@ -1,0 +1,208 @@
+import 'package:election/models/voters.dart';
+
+int _asInt(dynamic v, [int fallback = 0]) =>
+    v is num ? v.toInt() : (int.tryParse('${v ?? ''}') ?? fallback);
+
+bool _asBool(dynamic v, bool fallback) => v is bool ? v : fallback;
+
+class StageModel {
+  final String name;
+  final int startDate;
+  final int endDate;
+  final bool enabled;
+
+  /// Per-stage since the backend moved it off the election document
+  /// (`IStage.attendRequired`, schema default `true`).
+  final bool attendRequired;
+
+  StageModel({
+    required this.name,
+    required this.startDate,
+    required this.endDate,
+    required this.enabled,
+    this.attendRequired = true,
+  });
+
+  factory StageModel.fromJson(Map<String, dynamic> json) {
+    return StageModel(
+      name: (json['name'] ?? '').toString(),
+      startDate: _asInt(json['startDate']),
+      endDate: _asInt(json['endDate']),
+      enabled: _asBool(json['enabled'], false),
+      attendRequired: _asBool(json['attendRequired'], true),
+    );
+  }
+
+  bool isActiveAt(int nowMs) =>
+      enabled && startDate <= nowMs && endDate >= nowMs;
+
+  Map<String, dynamic> toJson() {
+    return {
+      'name': name,
+      'startDate': startDate,
+      'endDate': endDate,
+      'enabled': enabled,
+      'attendRequired': attendRequired,
+    };
+  }
+
+  @override
+  String toString() {
+    return 'StageModel(name: $name, startDate: $startDate, endDate: $endDate, enabled: $enabled)';
+  }
+}
+
+class ElectionSettingModel {
+  final StageAccessModel? stageAccess;
+  final String id;
+  final String logo;
+  final String name;
+  final String phone;
+  final String whatsapp;
+  final String email;
+  final List<StageModel> stages;
+  final int loginStartDate;
+  final int loginEndDate;
+  final bool attendRequired;
+  final bool cvRequired;
+  final int voteCount;
+  final int reserveCount;
+  final bool showSubscriptionCount;
+  final bool showAllCandidateVotes;
+  final bool showResultOnMobile;
+  final String voteCommonMessage;
+  final String pollCommonMessage;
+
+  ElectionSettingModel({
+    this.stageAccess,
+    required this.id,
+    required this.logo,
+    required this.name,
+    required this.phone,
+    required this.whatsapp,
+    required this.email,
+    required this.stages,
+    required this.loginStartDate,
+    required this.loginEndDate,
+    required this.attendRequired,
+    required this.cvRequired,
+    required this.voteCount,
+    required this.reserveCount,
+    required this.showSubscriptionCount,
+    required this.showAllCandidateVotes,
+    required this.showResultOnMobile,
+    required this.voteCommonMessage,
+    required this.pollCommonMessage,
+  });
+
+  factory ElectionSettingModel.fromJson(Map<String, dynamic> json) {
+    final stagesJson = (json['stages'] as List?) ?? const [];
+
+    return ElectionSettingModel(
+      stageAccess: json['stageAccess'] is Map
+          ? StageAccessModel.fromJson(
+              Map<String, dynamic>.from(json['stageAccess'] as Map),
+            )
+          : null,
+      id: (json['_id'] ?? '').toString(),
+      logo: (json['logo'] ?? '').toString(),
+      name: (json['name'] ?? '').toString(),
+      phone: (json['phone'] ?? '').toString(),
+      whatsapp: (json['whatsapp'] ?? '').toString(),
+      email: (json['email'] ?? '').toString(),
+      stages: stagesJson
+          .whereType<Map>()
+          .map((e) => StageModel.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+
+      loginStartDate: _asInt(json['loginStartDate']),
+      loginEndDate: _asInt(json['loginEndDate']),
+      // Legacy election-level flag; the backend no longer sends it. Kept for
+      // older payloads only. Use `currentStage(now)?.attendRequired`.
+      attendRequired: _asBool(json['attendRequired'], false),
+      cvRequired: _asBool(json['cvRequired'], false),
+      voteCount: _asInt(json['voteCount']),
+      reserveCount: _asInt(json['reserveCount']),
+      showSubscriptionCount: _asBool(json['showSubscriptionCount'], false),
+      showAllCandidateVotes: _asBool(json['showAllCandidateVotes'], false),
+      showResultOnMobile: _asBool(json['showResultOnMobile'], false),
+      voteCommonMessage: (json['voteCommonMessage'] ?? '').toString(),
+      pollCommonMessage: (json['pollCommonMessage'] ?? '').toString(),
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      '_id': id,
+      'logo': logo,
+      'name': name,
+      'phone': phone,
+      'whatsapp': whatsapp,
+      'email': email,
+      'stages': stages.map((e) => e.toJson()).toList(),
+      'loginStartDate': loginStartDate,
+      'loginEndDate': loginEndDate,
+      'attendRequired': attendRequired,
+      'cvRequired': cvRequired,
+      'voteCount': voteCount,
+      'reserveCount': reserveCount,
+      'showSubscriptionCount': showSubscriptionCount,
+      'showAllCandidateVotes': showAllCandidateVotes,
+      'showResultOnMobile': showResultOnMobile,
+      'voteCommonMessage': voteCommonMessage,
+      'pollCommonMessage': pollCommonMessage,
+    };
+  }
+
+  /// First enabled stage containing [nowMs], mirroring the backend.
+  StageModel? currentStage(int nowMs) {
+    for (final s in stages) {
+      if (s.isActiveAt(nowMs)) return s;
+    }
+    return null;
+  }
+
+  /// Backend fallback when `voteCount` is unset (`DEFAULT_MAX_SELECTIONS`).
+  int get maxSelections => voteCount > 0 ? voteCount : 13;
+
+  @override
+  String toString() {
+    return 'SettingsModel(id: $id, name: $name, phone: $phone, stages: ${stages.length})';
+  }
+}
+
+/// A fresh, voter-specific snapshot supplied by the settings API.
+class StageAccessModel {
+  final StageModel? stage;
+  final AttendedStatus attendedStatus;
+  final int checkedAt;
+
+  StageAccessModel({
+    required this.stage,
+    required this.attendedStatus,
+    required this.checkedAt,
+  });
+
+  factory StageAccessModel.fromJson(Map<String, dynamic> json) =>
+      StageAccessModel(
+        stage: json['stage'] is Map
+            ? StageModel.fromJson(
+                Map<String, dynamic>.from(json['stage'] as Map),
+              )
+            : null,
+        attendedStatus: vAttendedStatusFromJson(json['attendedStatus']),
+        checkedAt: _asInt(json['checkedAt']),
+      );
+}
+
+class ElectionSettingResponse {
+  final ElectionSettingModel data;
+
+  ElectionSettingResponse({required this.data});
+
+  factory ElectionSettingResponse.fromJson(Map<String, dynamic> json) {
+    return ElectionSettingResponse(
+      data: ElectionSettingModel.fromJson(json['data'] as Map<String, dynamic>),
+    );
+  }
+}

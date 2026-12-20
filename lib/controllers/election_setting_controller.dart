@@ -1,0 +1,171 @@
+// ignore_for_file: avoid_print
+import 'dart:async';
+
+import 'package:election/api.dart';
+import 'package:election/controllers/user_controller.dart';
+import 'package:election/controllers/voters_controller.dart';
+import 'package:election/controllers/voiting.controller.dart';
+import 'package:election/models/election_setting.dart';
+import 'package:election/models/voters.dart';
+import 'package:election/utils/attendance_policy.dart';
+import 'package:election/utils/constants/stage.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:get/get.dart';
+
+class ElectionSettingController extends GetxController
+    with WidgetsBindingObserver {
+  static ElectionSettingController get instance => Get.find();
+
+  final RxBool _isLoading = false.obs;
+  bool get isLoading => _isLoading.value;
+
+  final Rxn<ElectionSettingModel> _electionSettings =
+      Rxn<ElectionSettingModel>();
+  ElectionSettingModel? get electionSettings => _electionSettings.value;
+
+  /// Prefer the server's current stage; older payloads use the same first
+  /// enabled stage rule as `validRequest`. The API rechecks every request.
+  StageModel? get currentStage {
+    final settings = _electionSettings.value;
+    final access = settings?.stageAccess;
+    if (access != null) {
+      final stage = access.stage;
+      final elapsed = DateTime.now().millisecondsSinceEpoch - _receivedAt;
+      return stage != null && stage.isActiveAt(access.checkedAt + elapsed)
+          ? stage
+          : null;
+    }
+    return settings?.currentStage(DateTime.now().millisecondsSinceEpoch);
+  }
+
+  int _receivedAt = DateTime.now().millisecondsSinceEpoch;
+  final attendanceDenied = false.obs;
+  final errorKey = RxnString();
+  Timer? _accessRefresh;
+  bool _fetching = false;
+  int _requestGeneration = 0;
+  int _accessVersion = 0;
+
+  AttendedStatus? get currentAttendance {
+    final access = _electionSettings.value?.stageAccess;
+    return access != null
+        ? access.attendedStatus
+        : UserController.instance.userInfo.value?.attendedStatus;
+  }
+
+  bool get attendanceBlocked =>
+      attendanceDenied.value ||
+      isStageAttendanceBlocked(currentStage, currentAttendance);
+
+  void markAttendanceDenied() {
+    _accessVersion++;
+    attendanceDenied.value = true;
+  }
+
+  @override
+  void onInit() {
+    super.onInit();
+    WidgetsBinding.instance.addObserver(this);
+    Api.onAttendanceRequired = markAttendanceDenied;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _electionSettings.value != null) {
+      unawaited(getElectionSettings());
+    }
+  }
+
+  @override
+  void onClose() {
+    _accessRefresh?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    if (Api.onAttendanceRequired == markAttendanceDenied) {
+      Api.onAttendanceRequired = null;
+    }
+    super.onClose();
+  }
+
+  bool get isResultsStage {
+    final name = currentStage?.name;
+    return name == Stages.publicationResultsObjections ||
+        name == Stages.publicationFinalResults;
+  }
+
+  void resetSession() {
+    _accessVersion++;
+    _requestGeneration++;
+    _fetching = false;
+    _accessRefresh?.cancel();
+    _accessRefresh = null;
+    attendanceDenied.value = false;
+    _electionSettings.value = null;
+    _isLoading.value = false;
+    errorKey.value = null;
+  }
+
+  Future<bool> getElectionSettings() async {
+    if (_fetching) return false;
+    _fetching = true;
+    final requestGeneration = ++_requestGeneration;
+    final epoch = SessionEpoch.value;
+    final accessVersion = _accessVersion;
+    errorKey.value = null;
+    try {
+      // Only show the full-screen loader on first load; refreshes keep the
+      // current stage on screen.
+      _isLoading.value = _electionSettings.value == null;
+      var res = await Api.getApi(path: Paths.electionSettings);
+      if (epoch != SessionEpoch.value || accessVersion != _accessVersion) {
+        return false;
+      }
+
+      if (res.data is Map &&
+          res.data["ok"] == true &&
+          res.data["data"] != null &&
+          res.data["data"] is Map<String, dynamic>) {
+        try {
+          final parsed = (res.data["data"] as Map<String, dynamic>);
+          final previous = _electionSettings.value;
+          final next = ElectionSettingModel.fromJson(parsed);
+          _receivedAt = DateTime.now().millisecondsSinceEpoch;
+          _electionSettings.value = next;
+          if (previous != null &&
+              (previous.id != next.id ||
+                  previous.stageAccess?.stage?.name !=
+                      next.stageAccess?.stage?.name)) {
+            if (Get.isRegistered<VoterController>()) {
+              VoterController.instance.resetSession();
+              unawaited(VoterController.instance.getVoters());
+            }
+            if (Get.isRegistered<VoitingController>()) {
+              VoitingController.instance.resetSession();
+            }
+          }
+          attendanceDenied.value = false;
+          _accessRefresh ??= Timer.periodic(const Duration(seconds: 15), (_) {
+            if (WidgetsBinding.instance.lifecycleState ==
+                AppLifecycleState.resumed) {
+              unawaited(getElectionSettings());
+            }
+          });
+          return true;
+        } catch (e) {
+          throw ApiException('INVALID_RESPONSE');
+        }
+      }
+      throw ApiException('INVALID_RESPONSE');
+    } catch (e) {
+      if (epoch == SessionEpoch.value &&
+          requestGeneration == _requestGeneration) {
+        errorKey.value = Api.toApiException(e).message;
+      }
+      return false;
+    } finally {
+      if (requestGeneration == _requestGeneration) {
+        _fetching = false;
+        _isLoading.value = false;
+      }
+    }
+  }
+}

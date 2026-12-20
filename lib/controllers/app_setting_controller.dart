@@ -1,0 +1,49 @@
+// ignore_for_file: avoid_print
+import 'package:election/api.dart';
+import 'package:election/models/app_setting.dart';
+import 'package:get/get.dart';
+
+class AppSettingController extends GetxController {
+  static AppSettingController get instance => Get.find();
+
+  final RxBool _isLoading = false.obs;
+  bool get isLoading => _isLoading.value;
+
+  final Rxn<AppSettingModel> _appSetting = Rxn<AppSettingModel>();
+  AppSettingModel? get appSetting => _appSetting.value;
+
+  @override
+  void onInit() {
+    getAppSettings();
+    super.onInit();
+  }
+
+  final errorKey = RxnString();
+  Future<bool>? _pending;
+
+  Future<bool> getAppSettings() =>
+      _pending ??= _load().whenComplete(() => _pending = null);
+
+  Future<bool> _load({bool retryCancelled = true}) async {
+    _isLoading.value = true;
+    errorKey.value = null;
+    try {
+      final res = await Api.getApi(path: Paths.appsetting);
+      final data = res.data['data'];
+      if (data is! Map) throw ApiException('INVALID_RESPONSE');
+      _appSetting.value = AppSettingModel.fromJson(
+        Map<String, dynamic>.from(data),
+      );
+      return true;
+    } catch (e) {
+      final key = Api.toApiException(e).message;
+      if (key == 'REQUEST_CANCELLED' && retryCancelled) {
+        return await _load(retryCancelled: false);
+      }
+      errorKey.value = key;
+      return false;
+    } finally {
+      _isLoading.value = false;
+    }
+  }
+}

@@ -1,18 +1,25 @@
 import 'package:dio/dio.dart';
 import 'package:election/api_error.dart';
+import 'package:election/app_check.dart';
 import 'package:election/session.dart';
 import 'package:flutter/foundation.dart';
 
-/// Each client keeps one origin; credentials never follow redirects or an
-/// absolute URL to a different origin. Dependencies allow offline contract tests.
+/// Each client keeps one origin; credentials (ID token, App Check token)
+/// never follow redirects or an absolute URL to a different origin.
+/// Dependencies allow offline contract tests.
+///
+/// [appCheckTokenProvider] must not throw; a null or empty token sends the
+/// request without the App Check header (backend `off`/`monitor` modes).
 Dio createApiClient({
   required String baseUrl,
   required String appToken,
   required Future<String> Function(bool forceRefresh) tokenProvider,
   required bool Function() isAuthenticated,
+  Future<String?> Function(bool forceRefresh)? appCheckTokenProvider,
 }) {
   const epochKey = 'sessionEpoch';
   const refreshedKey = 'retriedAfterTokenRefresh';
+  const appCheckRefreshedKey = 'retriedAfterAppCheckRefresh';
   final origin = Uri.parse(baseUrl).origin;
   final client = Dio(
     BaseOptions(
@@ -59,6 +66,21 @@ Dio createApiClient({
           } else {
             options.headers.remove('Authorization');
           }
+          options.headers.remove(appCheckHeader);
+          if (appCheckTokenProvider != null) {
+            String? appCheck;
+            try {
+              appCheck = await appCheckTokenProvider(
+                options.extra[appCheckRefreshedKey] == true,
+              );
+            } catch (_) {
+              appCheck = null; // never blocks the request
+            }
+            if (stale(options)) return handler.reject(cancelled(options));
+            if (appCheck != null && appCheck.isNotEmpty) {
+              options.headers[appCheckHeader] = appCheck;
+            }
+          }
           if (kDebugMode) {
             debugPrint(
               'API ${options.method} ${options.uri.origin}${options.uri.path}',
@@ -102,6 +124,28 @@ Dio createApiClient({
       onError: (error, handler) async {
         final req = error.requestOptions;
         if (stale(req)) return handler.next(cancelled(req));
+        final body = error.response?.data;
+        final code = body is Map && body['error'] is Map
+            ? (body['error'] as Map)['code']
+            : null;
+        final appCheckRejected =
+            code == 'APP_CHECK_REQUIRED' || code == 'APP_CHECK_INVALID';
+        if (appCheckRejected) {
+          // Enforcement is the backend's decision: retry a safe read once with
+          // a freshly attested token, never a write, and never without App
+          // Check. An ID-token refresh cannot fix an attestation failure.
+          if (appCheckTokenProvider != null &&
+              req.extra[appCheckRefreshedKey] != true &&
+              isSafeToRetry(req.method, req.path)) {
+            req.extra[appCheckRefreshedKey] = true;
+            try {
+              return handler.resolve(await client.fetch(req));
+            } on DioException catch (retryError) {
+              return handler.next(retryError);
+            }
+          }
+          return handler.next(error);
+        }
         // Writes have no idempotency contract. Never replay them automatically.
         if (error.response?.statusCode == 401 &&
             req.extra[refreshedKey] != true &&

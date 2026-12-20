@@ -183,12 +183,23 @@ void main() {
     expect(settings.errorKey.value, isNull);
   });
 
-  test('missing push registration exposes backend profile prerequisite without a dummy token', () async {
-    final user = Get.put(UserController(deviceTokenProvider: () async => ''));
+  test('the profile loads without any push identifier (FBA-001)', () async {
+    adapter.respond = (r) {
+      expect(r.method, 'GET');
+      expect(r.path, Paths.user);
+      return ok({'_id': 'member', 'fullName': 'Synthetic member'});
+    };
+    final user = Get.put(UserController());
     await user.getUserProfile();
     expect(user.isLoading, isFalse);
-    expect(user.errorKey.value, 'PUSH_TOKEN_UNAVAILABLE');
-    expect(adapter.requests, isEmpty);
+    expect(user.errorKey.value, isNull);
+    expect(user.userInfo.value?.id, 'member');
+    expect(adapter.requests, hasLength(1));
+    expect(adapter.requests.single.queryParameters, isEmpty);
+    expect(
+      adapter.requests.single.uri.toString(),
+      isNot(contains('deviceToken')),
+    );
   });
 
   test('latest search wins when an earlier request is slow', () async {
@@ -246,9 +257,7 @@ void main() {
         expect(request.queryParameters['q'], '+15555550101');
         return ok(status);
       };
-      final user = Get.put(
-        UserController(deviceTokenProvider: () async => 'test-device'),
-      );
+      final user = Get.put(UserController());
       expect(await user.checkUser(q: '+15555550101'), status);
       expect(user.userFound, status == 'Ok');
       expect(user.isLoading, isFalse);
@@ -256,9 +265,7 @@ void main() {
   }
 
   test('profile updates preserve loaded fields and omit an invalid empty photograph', () async {
-    final user = Get.put(
-      UserController(deviceTokenProvider: () async => 'test-device'),
-    );
+    final user = Get.put(UserController());
     adapter.respond = (r) {
       if (r.method == 'PATCH') {
         expect(r.path, Paths.voters);
@@ -353,9 +360,7 @@ void main() {
           'cv': '/api/storage/cv.pdf',
         });
       };
-      final user = Get.put(
-        UserController(deviceTokenProvider: () async => 'test-device'),
-      );
+      final user = Get.put(UserController());
       user.userInfo.value = VotersModel.fromJson({'_id': 'member'});
       final loading = user.loadInitialData();
       expect(user.isInitializingProfile.value, isTrue);

@@ -10,6 +10,9 @@ class PollResponse {
   }
 }
 
+/// Where a poll is in its schedule, as far as the app can tell.
+enum PollPhase { upcoming, active, ended }
+
 class PollModel {
   final String? id;
   final String title;
@@ -22,6 +25,15 @@ class PollModel {
   final List<PollQuestionModel> questions;
   final List<PollResultQuestionModel> results;
 
+  /// Backend `phase` (`active`/`ended`); null from older backends.
+  final String? phase;
+
+  /// Backend clock (epoch ms) when the response was built; null if absent.
+  final int? serverTime;
+
+  /// Device clock when the response was decoded, to advance [serverTime].
+  final DateTime? receivedAt;
+
   const PollModel({
     this.id,
     required this.title,
@@ -33,7 +45,40 @@ class PollModel {
     required this.canViewResults,
     required this.questions,
     required this.results,
+    this.phase,
+    this.serverTime,
+    this.receivedAt,
   });
+
+  /// The backend's current time (device time if the backend sent none).
+  /// Elapsed device time is added to the server timestamp, so a wrong device
+  /// clock does not change whether a poll is open.
+  int serverNowMs([DateTime? now]) {
+    final device = now ?? DateTime.now();
+    final base = serverTime;
+    final at = receivedAt;
+    if (base == null || base <= 0 || at == null) {
+      return device.millisecondsSinceEpoch;
+    }
+    final elapsed = device.difference(at).inMilliseconds;
+    return base + (elapsed < 0 ? 0 : elapsed);
+  }
+
+  /// The backend decides the phase. The app only notices an active poll
+  /// passing its end while the screen is open. Older backends send no phase,
+  /// so the dates decide, as before.
+  PollPhase phaseAt([DateTime? now]) {
+    final current = serverNowMs(now);
+    switch (phase) {
+      case 'ended':
+        return PollPhase.ended;
+      case 'active':
+        return current > endDate ? PollPhase.ended : PollPhase.active;
+    }
+    if (current < startDate) return PollPhase.upcoming;
+    if (current > endDate) return PollPhase.ended;
+    return PollPhase.active;
+  }
 
   PollModel copyWith({
     String? id,
@@ -48,6 +93,9 @@ class PollModel {
     List<PollResultQuestionModel>? results,
   }) {
     return PollModel(
+      phase: phase,
+      serverTime: serverTime,
+      receivedAt: receivedAt,
       id: id ?? this.id,
       title: title ?? this.title,
       description: description ?? this.description,
@@ -61,8 +109,18 @@ class PollModel {
     );
   }
 
-  factory PollModel.fromJson(Map<String, dynamic> json) {
+  factory PollModel.fromJson(
+    Map<String, dynamic> json, {
+    DateTime? receivedAt,
+  }) {
+    final phase = json['phase'];
+    final serverTime = json['serverTime'];
     return PollModel(
+      phase: phase == 'active' || phase == 'ended' ? phase as String : null,
+      serverTime: serverTime is num && serverTime > 0
+          ? serverTime.toInt()
+          : null,
+      receivedAt: receivedAt ?? DateTime.now(),
       id: json['_id']?.toString(),
       title: (json['title'] ?? '').toString(),
       description: json['description']?.toString(),
@@ -103,6 +161,8 @@ class PollModel {
       'canViewResults': canViewResults,
       'questions': questions.map((e) => e.toJson()).toList(),
       'results': results.map((e) => e.toJson()).toList(),
+      if (phase != null) 'phase': phase,
+      if (serverTime != null) 'serverTime': serverTime,
     };
   }
 

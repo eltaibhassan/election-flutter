@@ -1,4 +1,23 @@
+import 'dart:io' show HttpDate;
+
 import 'package:dio/dio.dart';
+
+/// What kind of failure a request hit. Screens use it to choose between
+/// "sign in again", "attend first", "not allowed now", "retry later" and
+/// "check your connection" instead of one generic server error.
+enum ApiErrorKind {
+  authentication,
+  appCheck,
+  attendance,
+  business,
+  validation,
+  rateLimited,
+  network,
+  server,
+  invalidResponse,
+  cancelled,
+  unknown,
+}
 
 class ParsedApiError {
   final String messageKey;
@@ -7,13 +26,20 @@ class ParsedApiError {
   final Map<String, String> fields;
   final String? requestId;
 
+  /// Server-provided `Retry-After` (429/503), when present and sane.
+  final Duration? retryAfter;
+
   const ParsedApiError({
     required this.messageKey,
     this.status,
     this.code,
     this.fields = const {},
     this.requestId,
+    this.retryAfter,
   });
+
+  ApiErrorKind get kind =>
+      apiErrorKind(messageKey: messageKey, code: code, status: status);
 
   /// The request may have reached the server and been applied even though no
   /// definitive answer came back (timeouts, dropped connections, 5xx).
@@ -105,7 +131,127 @@ const _englishMessageKeys = <String, String>{
   'audit unavailable': 'SERVICE_UNAVAILABLE',
 };
 
-const knownErrorKeys = <String>{...genericErrorKeys, ...businessErrorKeys};
+/// Stable backend `error.code` values (election-backend
+/// `_core/app-error-codes.ts`) mapped to translation keys. Codes win over the
+/// unchanged English messages; older backends that only send `FORBIDDEN` plus
+/// a message still resolve through [_englishMessageKeys] and the status.
+const codeMessageKeys = <String, String>{
+  'VOTER_NOT_FOUND': 'number_is_not_registered',
+  'ELECTION_SCOPE_REQUIRED': 'number_is_not_registered',
+  'ELECTION_NOT_FOUND': 'no_stage_found',
+  'NO_ACTIVE_STAGE': 'no_stage_found',
+  'LOGIN_PERIOD_INACTIVE': 'LOGIN_PERIOD_INACTIVE',
+  'STAGE_ACTION_NOT_ALLOWED': 'stage_action_not_allowed',
+  'ACTION_NOT_ALLOWED': 'action_not_allowed',
+  'PROTECTED_FIELD': 'action_not_allowed',
+  'FOREIGN_REFERENCE': 'action_not_allowed',
+  'ADMINISTRATIVE_OPERATION': 'action_not_allowed',
+  'VOTER_NOT_IN_ELECTION': 'voter_not_in_election',
+  'TARGET_NOT_ATTENDED': 'target_not_attended',
+  'CANDIDATE_NOT_ELIGIBLE': 'candidate_not_eligible',
+  'INVALID_CANDIDATE_STATUS': 'invalid_candidate_status',
+  'ALREADY_NOMINATED': 'already_nominated',
+  'ALREADY_SECONDED': 'already_seconded',
+  'SELF_ENDORSEMENT_NOT_ALLOWED': 'self_endorsement_not_allowed',
+  'PARTICIPATION_LIMIT_REACHED': 'participation_limit_reached',
+  'CV_REQUIRED': 'cv_required',
+  'APPEAL_STAGE_CLOSED': 'appeal_stage_closed',
+  'APPEAL_TARGET_INVALID': 'appeal_target_invalid',
+  'POLL_UNAVAILABLE': 'poll_unavailable',
+  'INVALID_POLL_ANSWER': 'invalid_poll_answer',
+  'POLL_ALREADY_ANSWERED': 'poll_already_answered',
+  'RESULTS_NOT_PUBLISHED': 'results_not_published',
+  'APP_CHECK_REQUIRED': 'app_check_failed',
+  'APP_CHECK_INVALID': 'app_check_failed',
+};
+
+/// Message keys that mean "the account cannot use the app" (not a transient
+/// failure): no voter record, or no election scope.
+const _authenticationKeys = <String>{
+  'UNAUTHORIZED',
+  'number_is_not_registered',
+};
+
+const _networkKeys = <String>{
+  'NETWORK_ERROR',
+  'CONNECTION_TIMEOUT',
+  'REQUEST_TIMEOUT',
+  'TLS_ERROR',
+};
+
+ApiErrorKind apiErrorKind({
+  required String messageKey,
+  String? code,
+  int? status,
+}) {
+  if (messageKey == 'REQUEST_CANCELLED') return ApiErrorKind.cancelled;
+  if (_networkKeys.contains(messageKey)) return ApiErrorKind.network;
+  if (messageKey == 'INVALID_RESPONSE') return ApiErrorKind.invalidResponse;
+  if (code == 'APP_CHECK_REQUIRED' || code == 'APP_CHECK_INVALID') {
+    return ApiErrorKind.appCheck;
+  }
+  if (messageKey == 'attend_required') return ApiErrorKind.attendance;
+  if (status == 429 || messageKey == 'RATE_LIMIT') {
+    return ApiErrorKind.rateLimited;
+  }
+  if ((status != null && status >= 500) ||
+      messageKey == 'SERVICE_UNAVAILABLE' ||
+      messageKey == 'INTERNAL_ERROR') {
+    return ApiErrorKind.server;
+  }
+  if (status == 401 || _authenticationKeys.contains(messageKey)) {
+    return ApiErrorKind.authentication;
+  }
+  if (status == 400 || status == 422 || messageKey == 'VALIDATION_ERROR') {
+    return ApiErrorKind.validation;
+  }
+  if (status == 403 ||
+      status == 409 ||
+      businessErrorKeys.contains(messageKey) ||
+      codeMessageKeys.containsValue(messageKey) ||
+      _englishMessageKeys.containsValue(messageKey)) {
+    return ApiErrorKind.business;
+  }
+  return ApiErrorKind.unknown;
+}
+
+/// Parses `Retry-After` (delta-seconds or HTTP-date). Values are capped so a
+/// misconfigured proxy cannot lock a screen for hours.
+Duration? parseRetryAfter(String? value, {DateTime? now}) {
+  final text = value?.trim();
+  if (text == null || text.isEmpty) return null;
+  final seconds = num.tryParse(text);
+  Duration? result;
+  if (seconds != null) {
+    if (seconds < 0 || seconds.isNaN) return null;
+    result = Duration(milliseconds: (seconds * 1000).ceil());
+  } else {
+    try {
+      final at = HttpDate.parse(text);
+      final diff = at.difference(now ?? DateTime.now().toUtc());
+      result = diff.isNegative ? Duration.zero : diff;
+    } catch (_) {
+      return null;
+    }
+  }
+  const cap = Duration(minutes: 10);
+  return result > cap ? cap : result;
+}
+
+const knownErrorKeys = <String>{
+  ...genericErrorKeys,
+  ...businessErrorKeys,
+  'app_check_failed',
+  'rate_limit_retry_after',
+};
+
+/// Every translation key the parser can produce (used by the locale test).
+Set<String> get allErrorMessageKeys => {
+  ...knownErrorKeys,
+  ...codeMessageKeys.values,
+  ..._englishMessageKeys.values,
+  'attend_required',
+};
 
 String? _text(dynamic value) {
   if (value == null) return null;
@@ -152,6 +298,8 @@ String messageKeyFor({String? code, String? message, int? status}) {
   if (code == 'ATTENDANCE_REQUIRED' || message == 'attend_required') {
     return 'attend_required';
   }
+  final codeKey = code == null ? null : codeMessageKeys[code];
+  if (codeKey != null) return codeKey;
   if (code != null && businessErrorKeys.contains(code)) return code;
   if (message != null) {
     if (businessErrorKeys.contains(message)) return message;
@@ -168,7 +316,11 @@ String messageKeyFor({String? code, String? message, int? status}) {
   return _statusKey(status) ?? 'unknown_error_occurred';
 }
 
-ParsedApiError parseResponseBody(dynamic data, {int? status}) {
+ParsedApiError parseResponseBody(
+  dynamic data, {
+  int? status,
+  Duration? retryAfter,
+}) {
   String? message;
   String? code;
   String? requestId;
@@ -207,10 +359,14 @@ ParsedApiError parseResponseBody(dynamic data, {int? status}) {
     code: code,
     fields: fields,
     requestId: requestId,
+    retryAfter: retryAfter,
   );
 }
 
 ParsedApiError parseDioException(DioException error) {
+  final retryAfter = parseRetryAfter(
+    error.response?.headers.value('retry-after'),
+  );
   if (error.error is FormatException) {
     return ParsedApiError(
       messageKey: 'INVALID_RESPONSE',
@@ -238,6 +394,7 @@ ParsedApiError parseDioException(DioException error) {
         return parseResponseBody(
           error.response?.data,
           status: error.response?.statusCode,
+          retryAfter: retryAfter,
         );
       }
       if (error.type == DioExceptionType.badCertificate) {
@@ -247,6 +404,7 @@ ParsedApiError parseDioException(DioException error) {
       return ParsedApiError(
         messageKey: _statusKey(status) ?? 'unknown_error_occurred',
         status: status,
+        retryAfter: retryAfter,
       );
   }
 }

@@ -2,6 +2,7 @@
 
 import 'package:election/api_error.dart';
 import 'package:election/api_client.dart';
+import 'package:election/app_check.dart';
 import 'package:election/session.dart';
 export 'package:election/session.dart';
 import 'package:election/controllers/auth_rep.dart';
@@ -28,6 +29,7 @@ class Paths {
   static const voting = '/api/appapi/voting/';
   static const polls = '/api/appapi/polls/';
   static const pollresponse = '/api/appapi/pollresponse/';
+  static const device = '/api/appapi/device/';
 }
 
 class ApiException implements Exception {
@@ -42,6 +44,9 @@ class ApiException implements Exception {
   /// answer was received (timeout, dropped connection, 5xx).
   final bool indeterminate;
 
+  /// Server-provided wait before retrying (HTTP 429 `Retry-After`).
+  final Duration? retryAfter;
+
   ApiException(
     this.message, {
     this.status,
@@ -50,7 +55,28 @@ class ApiException implements Exception {
     this.fields = const {},
     this.requestId,
     this.indeterminate = false,
+    this.retryAfter,
   });
+
+  ApiErrorKind get kind => apiErrorKind(
+    messageKey: message,
+    code: code is String ? code as String : null,
+    status: status,
+  );
+
+  /// Localized text for this error, including the server's retry hint.
+  String get localizedMessage {
+    final wait = retryAfter;
+    if (kind == ApiErrorKind.rateLimited &&
+        wait != null &&
+        wait.inSeconds > 0) {
+      return 'rate_limit_retry_after'.trParams({
+        'seconds': wait.inSeconds.toString(),
+      });
+    }
+    final key = message.trim().isEmpty ? 'unknown_error_occurred' : message;
+    return key.tr;
+  }
 
   @override
   String toString() => message;
@@ -76,6 +102,7 @@ class Api {
         details: parsed.fields,
         fields: parsed.fields,
         requestId: parsed.requestId,
+        retryAfter: parsed.retryAfter,
         indeterminate:
             parsed.isIndeterminate ||
             (parsed.messageKey == 'INVALID_RESPONSE' &&
@@ -93,6 +120,8 @@ class Api {
     tokenProvider: (force) =>
         AuthenController.instance.refreshTokenIfNeeded(forceRefresh: force),
     isAuthenticated: () => AuthenController.instance.isLoggedIn,
+    appCheckTokenProvider: (force) =>
+        AppCheckTokens.instance.token(forceRefresh: force),
   );
 
   static void showApiError(dynamic e) {
@@ -101,7 +130,7 @@ class Api {
     final key = ex.message.trim().isEmpty
         ? 'unknown_error_occurred'
         : ex.message;
-    final text = key.tr;
+    final text = ex.localizedMessage;
     final shown = ex.requestId != null && (ex.status ?? 0) >= 500
         ? '$text (${ex.requestId})'
         : text;
@@ -197,12 +226,28 @@ class Api {
     }
   }
 
+  /// Idempotent replace. Not replayed automatically after a 401 (see
+  /// `isSafeToRetry`); callers decide whether a retry is safe.
+  static Future<dio.Response> putApi({
+    required String path,
+    required Map<String, dynamic> data,
+  }) async {
+    try {
+      return await dioClient.put(path, data: data);
+    } catch (e) {
+      throw toApiException(e);
+    }
+  }
+
+  /// [data] travels in the JSON body: identifiers never go into the URL,
+  /// where proxies and access logs would record them.
   static Future<dio.Response> deleteApi({
     required String path,
     Map<String, dynamic>? query,
+    Map<String, dynamic>? data,
   }) async {
     try {
-      return await dioClient.delete(path, queryParameters: query);
+      return await dioClient.delete(path, queryParameters: query, data: data);
     } catch (e) {
       throw toApiException(e);
     }

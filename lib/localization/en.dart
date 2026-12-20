@@ -1,4 +1,21 @@
 Map<String, String> english = {
+  // Backend error codes (INTIKHAB-BACKEND-FLUTTER-FINAL-ALIGNMENT-01).
+  "stage_action_not_allowed":
+      "This action is not available in the current election stage.",
+  "action_not_allowed": "You are not allowed to perform this action.",
+  "voter_not_in_election": "This member is not part of your election.",
+  "target_not_attended": "This member has not registered attendance yet.",
+  "candidate_not_eligible": "This member is not eligible to be a candidate.",
+  "invalid_candidate_status":
+      "This action does not match the member's current candidacy status.",
+  "self_endorsement_not_allowed":
+      "You cannot endorse yourself or your own nominee.",
+  "appeal_stage_closed": "Objections are not accepted in the current stage.",
+  "appeal_target_invalid": "An objection cannot be submitted for this member.",
+  "poll_already_answered": "You have already answered this poll.",
+  "app_check_failed": "This copy of the app could not be verified. Update the app from the official store and try again.",
+  "rate_limit_retry_after":
+      "Too many requests. Please try again in @seconds seconds.",
   'cv_required': 'Upload your CV before confirming your nomination.',
   'check_vote_status': 'Check vote status',
   "CONNECTION_TIMEOUT": "Connecting to the server timed out. Please retry.",

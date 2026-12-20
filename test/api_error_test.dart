@@ -164,8 +164,8 @@ void main() {
   });
 
   test('every known error key is translated in Arabic and English', () {
-    final missingAr = knownErrorKeys.where((k) => !arabic.containsKey(k));
-    final missingEn = knownErrorKeys.where((k) => !english.containsKey(k));
+    final missingAr = allErrorMessageKeys.where((k) => !arabic.containsKey(k));
+    final missingEn = allErrorMessageKeys.where((k) => !english.containsKey(k));
     expect(missingAr, isEmpty);
     expect(missingEn, isEmpty);
   });

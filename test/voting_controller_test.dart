@@ -107,7 +107,7 @@ void main() {
     Api.dioClient.httpClientAdapter = adapter;
     auth = _FakeAuth();
     Get.put<AuthenController>(auth);
-    Get.put(UserController(deviceTokenProvider: () async => 'test-device'));
+    Get.put(UserController());
     Get.put(ElectionSettingController());
     Get.put(VoitingController());
     voters = Get.put(VoterController());

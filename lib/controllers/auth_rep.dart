@@ -2,6 +2,7 @@
 import 'dart:async';
 
 import 'package:election/api.dart';
+import 'package:election/push_registration.dart';
 import 'package:election/remote_file.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:awesome_notifications/awesome_notifications.dart';
@@ -88,6 +89,9 @@ class AuthenController extends GetxController {
   final Map<String, Future<String>> _tokenRequests = {};
 
   void _clearSessionState() {
+    // Before the epoch changes: nothing queued for the old account may
+    // register this device again.
+    PushRegistration.instance.endSession();
     SessionEpoch.bump();
     unawaited(RemoteFile.clear());
     PaintingBinding.instance.imageCache.clear();
@@ -159,6 +163,12 @@ class AuthenController extends GetxController {
     try {
       await refreshTokenIfNeeded(forceRefresh: false);
       await UserController.instance.getUserProfile();
+      if (epoch == SessionEpoch.value &&
+          UserController.instance.userInfo.value != null) {
+        // Notifications are optional: registration runs on its own and can
+        // never fail or delay the signed-in session.
+        unawaited(PushRegistration.instance.activate());
+      }
     } catch (e, stack) {
       debugPrint('handleUserChanged error: $e');
       debugPrint('Stack trace: $stack');
@@ -391,21 +401,30 @@ class AuthenController extends GetxController {
   }
 
   /// تسجيل خروج آمن — لا نستدعي دوال للمستخدم إذا لم يوجد مستخدم
+  ///
+  /// Order matters: the device is removed from this account while the ID
+  /// token is still valid, then Firebase signs out. A failed removal never
+  /// blocks logout; deleting the local FCM token below then makes any
+  /// identifier the backend still holds undeliverable.
   Future<void> logout() async {
     if (_loggingOut) return;
     _loggingOut = true;
+    final removed = await PushRegistration.instance.deactivateForLogout();
+    if (!removed) debugPrint('Push deregistration not confirmed');
     try {
       await _auth.signOut();
     } catch (e) {
       _loggingOut = false;
+      // Still signed in: restore notifications for this session.
+      if (isLoggedIn) unawaited(PushRegistration.instance.activate());
       buildSnackError(desc: 'NETWORK_ERROR'.tr);
       return;
     }
     _phoneRequestVersion++;
     isRequestingCode.value = false;
-    PubFuntion.clearDeviceToken();
     try {
-      // Existing backend direct-send uses FCM tokens, rather than FID registration.
+      // Invalidates this installation's FCM token, so an identifier left on
+      // the backend (failed or offline deregistration) cannot be delivered.
       // ignore: deprecated_member_use
       await FirebaseMessaging.instance.deleteToken().timeout(
         const Duration(seconds: 8),

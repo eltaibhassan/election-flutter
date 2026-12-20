@@ -1,6 +1,5 @@
 import 'package:election/utils/constants/image_string.dart';
 import 'package:awesome_notifications/awesome_notifications.dart';
-import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:material_ui/material_ui.dart';
 
 class PubController {
@@ -59,12 +58,5 @@ class PubController {
     if (!isAllowed) {
       AwesomeNotifications().requestPermissionToSendNotifications();
     }
-  }
-
-  static Future<String> getToken() async {
-    // Backend direct-send still requires FCM tokens; FID migration is separate.
-    // ignore: deprecated_member_use
-    String? token = await FirebaseMessaging.instance.getToken();
-    return token ?? "";
   }
 }

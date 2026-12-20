@@ -12,9 +12,6 @@ import 'package:image_picker/image_picker.dart';
 import 'package:open_filex/open_filex.dart';
 
 class UserController extends GetxController {
-  UserController({Future<String> Function()? deviceTokenProvider})
-    : _deviceTokenProvider = deviceTokenProvider ?? PubFuntion.getToken;
-  final Future<String> Function() _deviceTokenProvider;
   static UserController get instance => Get.find<UserController>();
 
   final Rxn<VotersModel> userInfo = Rxn<VotersModel>();
@@ -124,7 +121,7 @@ class UserController extends GetxController {
 
   /// Loads the signed-in voter. Concurrent callers share one request, and
   /// non-forced calls within 15 s reuse the last result: the backend allows
-  /// only 5 `/api/appapi/user` calls per minute per voter.
+  /// 10 `/api/appapi/user` calls per minute per voter.
   Future<void> getUserProfile({bool force = false}) {
     final inFlight = _profileInFlight;
     if (inFlight != null) {
@@ -157,13 +154,10 @@ class UserController extends GetxController {
       // Only the very first load blocks the UI with a loader.
       _isLoading.value = userInfo.value == null;
 
-      final deviceToken = await _deviceTokenProvider();
-      if (epoch != SessionEpoch.value) return;
-      if (deviceToken.isEmpty) throw ApiException('PUSH_TOKEN_UNAVAILABLE');
-      final res = await Api.getApi(
-        path: Paths.user,
-        query: {"deviceToken": deviceToken},
-      );
+      // The profile never depends on push notifications: no device
+      // identifier is sent here. Registration is a separate best-effort step
+      // (`PushRegistration`) that runs after the profile has loaded.
+      final res = await Api.getApi(path: Paths.user);
 
       if (epoch != SessionEpoch.value) return; // previous account's response
       final data = res.data is Map ? res.data["data"] : null;

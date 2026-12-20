@@ -1,4 +1,20 @@
 Map<String, String> arabic = {
+  // Backend error codes (INTIKHAB-BACKEND-FLUTTER-FINAL-ALIGNMENT-01).
+  "stage_action_not_allowed":
+      "هذا الإجراء غير متاح في مرحلة الانتخابات الحالية.",
+  "action_not_allowed": "غير مسموح لك بتنفيذ هذا الإجراء.",
+  "voter_not_in_election": "هذا العضو ليس ضمن انتخاباتك.",
+  "target_not_attended": "لم يسجل هذا العضو حضوره بعد.",
+  "candidate_not_eligible": "هذا العضو غير مؤهل للترشح.",
+  "invalid_candidate_status":
+      "هذا الإجراء لا يتوافق مع حالة ترشح العضو الحالية.",
+  "self_endorsement_not_allowed": "لا يمكنك تزكية نفسك أو تزكية من رشحته.",
+  "appeal_stage_closed": "لا تُقبل الطعون في المرحلة الحالية.",
+  "appeal_target_invalid": "لا يمكن تقديم طعن على هذا العضو.",
+  "poll_already_answered": "لقد أجبت على هذا الاستطلاع مسبقاً.",
+  "app_check_failed": "تعذر التحقق من نسخة التطبيق. يرجى تحديث التطبيق من المتجر الرسمي والمحاولة مرة أخرى.",
+  "rate_limit_retry_after":
+      "طلبات كثيرة. يرجى المحاولة مرة أخرى بعد @seconds ثانية.",
   'cv_required': 'يرجى رفع السيرة الذاتية قبل تأكيد الترشح.',
   'check_vote_status': 'التحقق من حالة التصويت',
   "CONNECTION_TIMEOUT": "تعذر الاتصال بالخادم في الوقت المحدد. حاول مجدداً.",

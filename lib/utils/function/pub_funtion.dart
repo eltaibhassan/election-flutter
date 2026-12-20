@@ -2,7 +2,6 @@
 
 import 'package:election/controllers/theme_setting_controller.dart';
 import 'package:election/utils/constants/color.dart';
-import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
@@ -49,26 +48,6 @@ class PubFuntion {
     } else {
       return nowMin >= startMin || nowMin < endMin;
     }
-  }
-
-  static String _lastFcmToken = '';
-  static void clearDeviceToken() => _lastFcmToken = '';
-
-  /// FCM registration token, or the last known one. On iOS `getToken()`
-  /// throws when no APNs token is available (simulator, push disabled), which
-  /// previously aborted the whole profile load.
-  static Future<String> getToken() async {
-    try {
-      // Backend direct-send still requires FCM tokens; FID migration is separate.
-      // ignore: deprecated_member_use
-      final token = await FirebaseMessaging.instance.getToken().timeout(
-        const Duration(seconds: 8),
-      );
-      if (token != null && token.isNotEmpty) _lastFcmToken = token;
-    } catch (e) {
-      debugPrint('FCM getToken unavailable: ${e.runtimeType}');
-    }
-    return _lastFcmToken;
   }
 }
 

@@ -1,3 +1,4 @@
+import 'package:election/app_check.dart';
 import 'package:election/controllers/notification.dart';
 import 'package:election/enjection.dart';
 import 'package:election/firebase_options.dart';
@@ -44,6 +45,8 @@ void main() async {
     DeviceOrientation.portraitDown,
   ]);
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  // Attests API requests (X-Firebase-AppCheck). Never blocks start-up.
+  await AppCheckTokens.instance.activate();
 
   await GetStorage.init();
 

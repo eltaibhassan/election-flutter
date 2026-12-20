@@ -39,13 +39,10 @@ class _PollsScreenState extends State<PollsScreen> {
   bool get _hasQuestions => _questions.isNotEmpty;
   bool get _isLastQuestion => _currentIndex == _questions.length - 1;
 
-  bool get _isNotStarted =>
-      _poll != null && DateTime.now().millisecondsSinceEpoch < _poll!.startDate;
+  // Server time and the backend's `phase` decide; see PollModel.phaseAt.
+  bool get _isNotStarted => _poll?.phaseAt() == PollPhase.upcoming;
 
-  bool get _isEnded {
-    if (_poll == null) return false;
-    return DateTime.now().millisecondsSinceEpoch > _poll!.endDate;
-  }
+  bool get _isEnded => _poll?.phaseAt() == PollPhase.ended;
 
   bool get _canShowResults {
     if (_poll == null) return false;

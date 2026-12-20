@@ -1,6 +1,9 @@
 // ignore_for_file: avoid_print
 
+import 'dart:async';
+
 import 'package:election/api.dart';
+import 'package:election/api_error.dart';
 import 'package:election/models/polls.dart';
 import 'package:get/get.dart';
 
@@ -21,8 +24,14 @@ class PollController extends GetxController {
 
   final errorKey = RxnString();
   int _generation = 0;
+
+  /// Earliest time the poll may be requested again after a 429. Refreshing
+  /// sooner shows the wait instead of spending more of the budget.
+  DateTime? _retryNotBefore;
+
   void resetSession() {
     _generation++;
+    _retryNotBefore = null;
     _polls.value = null;
     _isLoading.value = false;
     _isSubmitting.value = false;
@@ -31,6 +40,15 @@ class PollController extends GetxController {
 
   Future<bool> getActivePoll({Map<String, dynamic>? query}) async {
     final epoch = SessionEpoch.value;
+    final notBefore = _retryNotBefore;
+    if (notBefore != null && DateTime.now().isBefore(notBefore)) {
+      final wait = notBefore.difference(DateTime.now());
+      errorKey.value = 'RATE_LIMIT';
+      Api.showApiError(
+        ApiException('RATE_LIMIT', status: 429, retryAfter: wait),
+      );
+      return false;
+    }
     final generation = ++_generation;
     errorKey.value = null;
     try {
@@ -53,9 +71,14 @@ class PollController extends GetxController {
       return true;
     } catch (e) {
       if (epoch == SessionEpoch.value && generation == _generation) {
+        final ex = Api.toApiException(e);
+        final wait = ex.retryAfter;
+        if (ex.kind == ApiErrorKind.rateLimited && wait != null) {
+          _retryNotBefore = DateTime.now().add(wait);
+        }
         _polls.value = null;
-        errorKey.value = Api.toApiException(e).message;
-        Api.showApiError(e);
+        errorKey.value = ex.message;
+        Api.showApiError(ex);
       }
       return false;
     } finally {
@@ -86,7 +109,22 @@ class PollController extends GetxController {
 
       return false;
     } catch (e) {
-      if (epoch == SessionEpoch.value) Api.showApiError(e);
+      if (epoch != SessionEpoch.value) return false;
+      final ex = Api.toApiException(e);
+      Api.showApiError(ex);
+      // Never resubmitted automatically. The server's view replaces ours:
+      // an earlier answer counts, and a poll that closed is reloaded.
+      if (ex.code == 'POLL_ALREADY_ANSWERED') {
+        final current = poll;
+        if (current != null) {
+          _polls.value = PollResponse(
+            data: current.copyWith(hasParticipated: true),
+          );
+        }
+      } else if (ex.code == 'POLL_UNAVAILABLE') {
+        _isSubmitting.value = false;
+        unawaited(getActivePoll());
+      }
       return false;
     } finally {
       if (epoch == SessionEpoch.value) _isSubmitting.value = false;

@@ -50,11 +50,13 @@ Every "Confirmed" item has a test that fails on the original code (or on a mutat
 | W4 | The web editor stores biographies as **HTML** (`<p>…</p>`); Flutter showed and edited the raw markup, and the 140-character rule would have blocked saving anything else for a long web-written bio | Web-written bios looked broken in the app and could block unrelated saves | Confirmed, fixed |
 | W5 | The Round-1 backend bio cap (1000) would have rejected legitimate rich-text bios from the web | Web saves failing | Caught while reviewing the web editor; cap set to 10 000 |
 | W6 | English profile strings were missing (20 keys): English users saw Arabic via the fallback; two Arabic strings were wrong or vague | Incomplete translations | Fixed |
+| W7 | **A voter's CV never appeared on the candidate details screen** ("no CV uploaded" although one exists). Two independent causes: the voter directory (`GET /api/appapi/voters`) did not return `cv` (deliberately, per the earlier remediation notes), and private storage let only the file's owner read it | Nobody, including the owner, could open a CV from that screen | Reported on the emulator, fixed under your decision below |
 
 ## 3. Fixes
 
 ### Backend (`election-backend`)
 - `src/app/api/appapi/voters/route.ts`: a request from the signed-in voter whose keys are only `_id`, `photoURL`, `cv`, `bio` is a **profile edit**. It skips the login-window, stage, attendance and ballot-fence checks and updates only that voter inside an audited transaction (`voter.profile.update`). Anything else (nomination, endorsement, confirmation, withdrawal, protected fields, device tokens) takes the unchanged election path, so a mixed request cannot smuggle a profile edit past the election rules. Authentication, App Check, rate limit, election scope and file ownership still apply; ownership is proven only for files being newly attached.
+- **CV visibility (W7), decision: every voter of the election may see and open every voter's CV.** `GET /api/appapi/voters` now returns `cv`. `src/app/api/_core/storage-access.ts` lets a signed-in voter read a private file only when it is the **current CV of a voter of the same election** (non-deleted). Replaced, removed or never-saved uploads, appeal attachments (which the app also uploads to the storage root, so a blanket "private files" rule would have exposed them), other elections' files, anonymous callers and attaching/deleting stay forbidden. Photographs were already public. The rule needs no stage or attendance.
 - `src/app/api/appapi/voters/voters.zod.ts`: `photoURL`/`cv` accept `''` (removal), capped at 2048; `bio` trimmed and capped at 10 000.
 - `src/app/api/voters/voters.zod.ts` (staff/web): removed the empty-string defaults for `photoURL`, `bio`, `deviceToken` so an absent field stays absent (W3).
 - `src/app/api/lib/services/profile-file-audit.ts`, `scripts/audit-profile-files.ts`, `package.json` (`profile-files:audit`): read-only orphan audit (§6).
@@ -64,7 +66,7 @@ Every "Confirmed" item has a test that fails on the original code (or on a mutat
 - `utils/function/bio_text.dart` (new), `models/voters.dart`: HTML biographies from the web become plain text; `copyWith` keeps nominations; `kNoBioPlaceholder`.
 - `profile_header.dart`: avatar URL resolved. `user_setting.dart`: body wrapped in a `Form`, save validates first. No visual change.
 - `user_controller.dart` (`showAvatarOptions`, F12): the sheet content is wrapped in a `Material` that paints the same background colour and rounded top itself, instead of a `Container` doing it. Same look, tiles now work and ripple.
-- `localization/en.dart`: 20 profile keys added. `localization/ar.dart`: bio label and file-hint wording corrected.
+- `localization/en.dart`: 20 profile keys added, plus the 5 candidate-details keys (`bio`, `candidate_details`, `candidate_profile_information`, `curriculum_vitae`, `open_cv`). `localization/ar.dart`: bio label and file-hint wording corrected.
 
 ### Web (`election-backend`)
 - New `src/sections/appusers/profile-form.tsx` and `profile-changes.ts`: a "My profile" dialog (photograph, CV, rich-text biography) built from the same dialog, form and upload components as the existing forms. Only changed fields are sent, removal sends `''`, the save button is disabled while saving, and the session is refreshed afterwards.
@@ -88,14 +90,14 @@ The `intikhab` repository already had uncommitted changes before this task (atte
 
 | Suite | Before | After |
 |---|---|---|
-| Flutter `flutter test` | 455 pass | **495 pass, 3 skipped** (the E2E cases, which run only under the orchestrator) with `lib/env.dart` as it was; **with the current hard-coded `env.dart`: 494 pass, 1 fail, 3 skipped** (see §7) |
+| Flutter `flutter test` | 455 pass | **523 pass, 3 skipped** (the E2E cases, which run only under the orchestrator) with `lib/env.dart` as it was; **with the current hard-coded `env.dart`: 522 pass, 1 fail, 3 skipped** (see §7) |
 | Flutter `flutter analyze` | | No issues |
-| Backend `vitest run` | 1304 pass | **1362 pass, 0 fail** (56 files) |
+| Backend `vitest run` | 1304 pass | **1368 pass with a runnable E2E**; with the current `env.dart` the E2E aborts on purpose (§7) and the other 1367 pass |
 | Backend `tsc --noEmit`, `eslint` on changed source | | Clean |
 
 New coverage:
-- **Flutter** (40 tests): `profile_update_test` (26, controller against a stateful fake of the backend contract: partial updates, removal, replacement, retries, duplicate taps, persistence, HTML biographies), `profile_screen_test` (6 widget tests on the real screen, including opening the photo options sheet and removing the photo from it), `profile_text_test` (8: HTML-to-text and translation completeness by scanning the profile sources).
-- **Backend** (39 + 3): `profile-update.test.ts` (real handlers, real uploads and Mongo; 8 election states × save/replace/remove, auth still enforced with no stage, ownership, mixed-request guard, audit event, no ballot fence, web ↔ app both ways including the dashboard rename keeping the profile, bounds, duplicate saves); `profile-file-audit.test.ts` (3, nothing is deleted).
+- **Flutter** (42 tests): `profile_update_test` (26, controller against a stateful fake of the backend contract: partial updates, removal, replacement, retries, duplicate taps, persistence, HTML biographies), `profile_screen_test` (8 widget tests on the real screens, including the photo options sheet and the candidate details screen showing the CV button or "no CV"), `profile_text_test` (8: HTML-to-text and translation completeness by scanning the profile sources).
+- **Backend** (45 + 3): `profile-update.test.ts` (real handlers, including the CV-visibility rule: directory returns `cv`; another voter opens the current CV; replaced/removed/unsaved/appeal files, other elections, deleted voters and anonymous callers are refused; attaching someone else's CV is refused; real uploads and Mongo; 8 election states × save/replace/remove, auth still enforced with no stage, ownership, mixed-request guard, audit event, no ballot fence, web ↔ app both ways including the dashboard rename keeping the profile, bounds, duplicate saves); `profile-file-audit.test.ts` (3, nothing is deleted).
 - **Web** (15): `profile-changes.test.ts` (7: only changed fields, removal, empty editor) and `profile-portal.test.ts` (8: the profile button in six portal states, absent for staff and signed-out visitors).
 - **End to end** (`tests/e2e/profile-e2e.test.ts` + `test/e2e/profile_e2e_test.dart`): real route handlers behind a real TCP server, temporary mongod and storage, the real Flutter `UserController` and Dio client driven by `flutter test` in two phases, in an **"after the election" state** (login window over, no stage, voter not marked attended). Web writes first (photograph, rich-text bio); phase 1 reads it in the app, edits all three fields, logs out and in, fetches the photograph (WebP, public) and CV (PDF, owner only, 401 anonymous); the dashboard sees the app's changes, renames the voter (profile intact) and sets a biography; phase 2 reads that in the app, removes photograph and CV; the dashboard sees the removal; the orphan audit lists the replaced files and nothing is deleted.
 
@@ -123,4 +125,5 @@ Regression proof (each defect re-introduced, tests fail, then restored): origina
 - **Web UI is tested through its logic and portal rendering, not in a browser** (the repository has no DOM test environment). The dialog's field rendering, the editor and the upload widgets are existing components used as in the existing forms. A manual browser check of "My profile" on the portal is recommended before release.
 - The web confirm-candidacy form (photo + CV sent together with a status change) is election functionality and was left as is.
 - Newlines typed in the app are plain text and render as one paragraph in the web Markdown view; text, not layout, is preserved.
+- **Web links to CVs:** the web tables already link `row.cv`, which now has a value, but a plain link cannot carry the voter's bearer token, so opening a private CV from a web page is unauthenticated (401) as it was for the owner before. Not changed; the app opens CVs with the token.
 - **Deploy order:** backend first. A new app against the old backend gets a 400 when removing a photo; old apps keep working against the new backend.

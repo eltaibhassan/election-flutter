@@ -90,11 +90,7 @@ class _PublicationResultsObjectionsState
                       separatorBuilder: (_, _) => const SizedBox(height: 12),
                       itemBuilder: (context, index) {
                         final result = results[index];
-                        return AnimatedContainer(
-                          duration: const Duration(milliseconds: 220),
-                          curve: Curves.easeOut,
-                          child: ResultTile(result: result, listIndex: index),
-                        );
+                        return ResultTile(result: result, listIndex: index);
                       },
                     ),
             );

@@ -5,6 +5,8 @@ import 'package:election/screens/home/stages/stages/08_publication_results_objec
 import 'package:election/screens/home/stages/stages/widget/emptyscreeen.dart';
 import 'package:election/screens/home/stages/stages/widget/stage_header.dart';
 import 'package:election/utils/widget/shimmer_list.dart';
+import 'package:election/utils/constants/stage.dart';
+import 'package:election/utils/widget/final_results_effects.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 
@@ -31,21 +33,31 @@ class _PublicationFinalResultsState extends State<PublicationFinalResults> {
     final cs = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(15, 0, 15, 15),
-      child: Column(
-        children: [
-          HeaderSection(
-            title: "publication_final_results".tr,
-            subtitle: "final_results_subtitle".tr,
-            isDark: isDark,
-            cs: cs,
+    return Obx(() {
+      final controller = VoitingController.instance;
+      final response = controller.results;
+      return FinalResultsEffects(
+        stageName: response?.meta.stageName ?? Stages.publicationFinalResults,
+        ready:
+            controller.errorKey.value == null &&
+            (response?.data.isNotEmpty ?? false),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(15, 0, 15, 15),
+          child: Column(
+            children: [
+              HeaderSection(
+                title: "publication_final_results".tr,
+                subtitle: "final_results_subtitle".tr,
+                isDark: isDark,
+                cs: cs,
+              ),
+              const SizedBox(height: 14),
+              Expanded(child: _buildVotersList(context)),
+            ],
           ),
-          const SizedBox(height: 14),
-          Expanded(child: _buildVotersList(context)),
-        ],
-      ),
-    );
+        ),
+      );
+    });
   }
 
   Widget _buildVotersList(BuildContext context) {

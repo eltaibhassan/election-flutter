@@ -12,6 +12,7 @@ import 'package:election/controllers/voters_controller.dart';
 import 'package:election/env.dart';
 import 'package:election/localization/translate.dart';
 import 'package:election/models/voters.dart';
+import 'package:election/screens/home/stages/stages/widget/candidate_details_screen.dart';
 import 'package:election/screens/more/profile/user_setting.dart';
 import 'package:election/utils/function/pub_funtion.dart';
 import 'package:material_ui/material_ui.dart';
@@ -78,7 +79,10 @@ void main() {
     }
   }
 
-  Future<void> openScreen(WidgetTester tester) async {
+  Future<void> openScreen(
+    WidgetTester tester, {
+    Widget home = const UserSettings(),
+  }) async {
     tester.view.physicalSize = const Size(900, 2400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -98,7 +102,7 @@ void main() {
             child: ScaffoldMessenger(child: child!),
           ),
         ),
-        home: const UserSettings(),
+        home: home,
       ),
     );
     await settle(tester);
@@ -245,4 +249,30 @@ void main() {
       expect(UserController.instance.avatarUrl.value, isEmpty);
     },
   );
+
+  group('candidate details screen shows the voter\'s CV', () {
+    VotersModel candidate(Map<String, dynamic> extra) =>
+        VotersModel.fromJson({'_id': 'c1', 'fullName': 'Candidate', ...extra});
+
+    testWidgets('with a CV: the open button, not "no CV"', (tester) async {
+      await openScreen(
+        tester,
+        home: CandidateDetailsScreen(
+          voter: candidate({'cv': '/api/storage/c.pdf', 'bio': 'Bio text'}),
+        ),
+      );
+      expect(find.text('open_cv'.tr), findsOneWidget);
+      expect(find.text('no_cv_uploaded'.tr), findsNothing);
+      expect(find.text('Bio text'), findsOneWidget);
+    });
+
+    testWidgets('without a CV: the "no CV" message', (tester) async {
+      await openScreen(
+        tester,
+        home: CandidateDetailsScreen(voter: candidate({'bio': 'Bio text'})),
+      );
+      expect(find.text('open_cv'.tr), findsNothing);
+      expect(find.text('no_cv_uploaded'.tr), findsOneWidget);
+    });
+  });
 }

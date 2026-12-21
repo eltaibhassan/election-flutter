@@ -203,4 +203,9 @@ Map<String, String> english = {
   "failed_to_capture_image": "Could not take the photo.",
   "failed_to_pick_file": "Could not select the file.",
   "unable_to_open_file": "Could not open the file.",
+  "bio": "Short bio",
+  "candidate_details": "Personal information",
+  "candidate_profile_information": "Personal information",
+  "curriculum_vitae": "Curriculum vitae",
+  "open_cv": "View CV",
 };

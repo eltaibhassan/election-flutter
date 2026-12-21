@@ -1,6 +1,7 @@
 import 'package:election/controllers/voters_controller.dart';
 import 'package:election/models/result.dart';
 import 'package:election/utils/widget/cach_network.dart';
+import 'package:election/utils/widget/final_results_effects.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'package:election/utils/constants/sizes.dart';
@@ -35,9 +36,7 @@ class ResultTile extends StatelessWidget {
             colors: [Color(0xFF101318), Color(0xFF161B22)],
           );
 
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 200),
-      curve: Curves.easeInOut,
+    return Container(
       decoration: BoxDecoration(
         gradient: bg,
         borderRadius: BorderRadius.circular(myRadius),
@@ -72,7 +71,10 @@ class ResultTile extends StatelessWidget {
 
           const SizedBox(width: 12),
           if (result.rank > 0) ...[
-            _RankBadge(rank: result.rank, isLight: _isLight),
+            FinalResultRankGlow(
+              rank: result.rank,
+              child: _RankBadge(rank: result.rank, isLight: _isLight),
+            ),
             const SizedBox(width: 10),
           ],
           Expanded(
@@ -124,6 +126,16 @@ class ResultTile extends StatelessWidget {
     final Color fillColor = _isLight
         ? const Color(0xFF2E6BFF)
         : const Color(0xFF6EA8FF);
+
+    Widget progressFill(double value) => FractionallySizedBox(
+      widthFactor: value,
+      child: Container(
+        decoration: BoxDecoration(
+          color: fillColor,
+          borderRadius: BorderRadius.circular(999),
+        ),
+      ),
+    );
 
     final Color textSubColor = _isLight
         ? const Color(0xFF6B7280)
@@ -177,22 +189,14 @@ class ResultTile extends StatelessWidget {
             color: trackColor,
             child: Align(
               alignment: Alignment.centerLeft,
-              child: TweenAnimationBuilder<double>(
-                tween: Tween<double>(begin: 0, end: progress),
-                duration: const Duration(milliseconds: 700),
-                curve: Curves.easeOutCubic,
-                builder: (context, value, child) {
-                  return FractionallySizedBox(
-                    widthFactor: value,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: fillColor,
-                        borderRadius: BorderRadius.circular(999),
-                      ),
+              child: FinalResultsEffects.animationOf(context) == null
+                  ? progressFill(progress)
+                  : TweenAnimationBuilder<double>(
+                      tween: Tween<double>(begin: 0, end: progress),
+                      duration: const Duration(milliseconds: 700),
+                      curve: Curves.easeOutCubic,
+                      builder: (context, value, child) => progressFill(value),
                     ),
-                  );
-                },
-              ),
             ),
           ),
         ),

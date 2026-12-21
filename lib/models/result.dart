@@ -1,11 +1,13 @@
 // voter_model.dart
 class ResultMeta {
+  final String? stageName;
   final int page;
   final int limit;
   final int total;
   final int pages;
 
   ResultMeta({
+    this.stageName,
     required this.page,
     required this.limit,
     required this.total,
@@ -14,6 +16,9 @@ class ResultMeta {
 
   factory ResultMeta.fromJson(Map<String, dynamic> json) {
     return ResultMeta(
+      stageName: json['stageName'] is String
+          ? json['stageName'] as String
+          : null,
       page: (json['page'] as num?)?.toInt() ?? 1,
       limit: (json['limit'] as num?)?.toInt() ?? 20,
       total: (json['total'] as num?)?.toInt() ?? 0,
@@ -22,6 +27,7 @@ class ResultMeta {
   }
 
   Map<String, dynamic> toJson() => {
+    if (stageName != null) 'stageName': stageName,
     'page': page,
     'limit': limit,
     'total': total,

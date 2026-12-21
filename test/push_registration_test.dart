@@ -313,7 +313,11 @@ void main() {
       expect(adapter.requests.map((r) => r.method), ['PUT', 'DELETE']);
       for (final r in adapter.requests) {
         expect(r.path, Paths.device);
-        expect(r.data, {'token': 'device-token-1', 'type': 'fcm_token'});
+        expect(r.data, {
+          'token': 'device-token-1',
+          'type': 'fcm_token',
+          if (r.method == 'PUT') 'pushVersion': 1,
+        });
         expect(r.queryParameters, isEmpty);
         expect(r.uri.toString(), isNot(contains('device-token')));
         expect(r.headers['Authorization'], 'Bearer test-id-token');

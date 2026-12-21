@@ -1,10 +1,10 @@
 import 'package:election/app_check.dart';
 import 'package:election/controllers/notification.dart';
+import 'package:election/push_notifications.dart';
 import 'package:election/enjection.dart';
 import 'package:election/firebase_options.dart';
 import 'package:election/screens/landing/splash_screen.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart'
@@ -22,24 +22,28 @@ import 'package:get_storage/get_storage.dart';
 Future<void> backgroundHandler(RemoteMessage message) async {
   // FCM displays notification payloads itself in the background.
   if (message.notification != null) return;
-  WidgetsFlutterBinding.ensureInitialized();
-  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
-  await PubController.initializeLocalNotifications();
-  if (FirebaseAuth.instance.currentUser == null) return;
-  final title = message.data['title'] is String
-      ? message.data['title'] as String
-      : null;
-  final body = message.data['body'] is String
-      ? message.data['body'] as String
-      : null;
-  if (title == null || body == null) return; // data-only message
-  await PubController.createNotification(title: title, body: body);
+  try {
+    WidgetsFlutterBinding.ensureInitialized();
+    await Firebase.initializeApp(
+      options: DefaultFirebaseOptions.currentPlatform,
+    );
+    await GetStorage.init();
+    await PushNotifications.initializeReceipts();
+    await PubController.initializeLocalNotifications().timeout(
+      const Duration(seconds: 5),
+    );
+    await PushNotifications.displayPolicy().receive(message.data);
+  } catch (_) {
+    debugPrint('Background push unavailable');
+  }
 }
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   try {
-    await PubController.initializeLocalNotifications();
+    await PubController.initializeLocalNotifications().timeout(
+      const Duration(seconds: 5),
+    );
   } catch (_) {
     debugPrint('Local notifications unavailable');
   }
@@ -55,6 +59,15 @@ void main() async {
   await GetStorage.init();
 
   DependencyInjection.init();
+  // Streams are process-wide and active before any election screen is built.
+  // A plugin failure must never prevent startup or access to the profile.
+  try {
+    await PushNotifications.instance.initialize().timeout(
+      const Duration(seconds: 5),
+    );
+  } catch (_) {
+    debugPrint('Push setup unavailable');
+  }
   runApp(const MyApp());
 }
 

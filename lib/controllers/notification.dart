@@ -1,62 +1,51 @@
-import 'package:election/utils/constants/image_string.dart';
 import 'package:awesome_notifications/awesome_notifications.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart';
 
 class PubController {
-  static ReceivedAction? initialAction;
+  // Preserve published users' channel preferences.
+  static const channelKey = 'salamatchannel6';
+  static String? get _icon =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android
+      ? 'resource://drawable/ic_notification'
+      : null;
   static Future<void> initializeLocalNotifications() async {
-    await AwesomeNotifications().initialize(
-      null, //'resource://drawable/res_app_icon',//
-      [
-        NotificationChannel(
-          channelKey: 'salamatchannel6',
-          channelName: 'Alerts',
-          channelDescription: 'Notification tests as alerts',
-          playSound: true,
-          onlyAlertOnce: true,
-          groupAlertBehavior: GroupAlertBehavior.Children,
-          importance: NotificationImportance.Max,
-          defaultPrivacy: NotificationPrivacy.Private,
-          defaultColor: Colors.deepPurple,
-          ledColor: Colors.deepPurple,
-          enableLights: true,
-          enableVibration: true,
-        ),
-      ],
-      debug: false,
-    );
-
-    // initialAction = await AwesomeNotifications()
-    //     .getInitialNotificationAction(removeFromActionEvents: false);
+    final initialized = await AwesomeNotifications().initialize(_icon, [
+      NotificationChannel(
+        channelKey: channelKey,
+        channelName: 'Intikhab alerts / تنبيهات انتخاب',
+        channelDescription: 'Account notifications / تنبيهات الحساب',
+        playSound: true,
+        onlyAlertOnce: true,
+        importance: NotificationImportance.High,
+        defaultPrivacy: NotificationPrivacy.Private,
+        enableVibration: true,
+        channelShowBadge: true,
+      ),
+    ], debug: false);
+    if (!initialized) {
+      throw StateError('Native notifications were not initialized');
+    }
   }
 
   static Future<void> createNotification({
+    required int id,
     required String title,
     required String body,
+    required Map<String, String> payload,
   }) async {
-    await AwesomeNotifications().createNotification(
+    final created = await AwesomeNotifications().createNotification(
       content: NotificationContent(
-        id: 123,
-        channelKey: 'salamatchannel6',
-        color: Colors.white,
+        id: id,
+        channelKey: channelKey,
+        icon: _icon,
         title: title,
         body: body,
-        // category: NotificationCategory.Alarm,
-        wakeUpScreen: true,
-        fullScreenIntent: true,
+        payload: payload,
+        badge: 1,
         autoDismissible: true,
-        backgroundColor: Colors.orange,
-        bigPicture: notificationAssImage,
-        largeIcon: notificationAssImage,
-        // notificationLayout: NotificationLayout.BigPicture,
+        notificationLayout: NotificationLayout.BigText,
       ),
     );
-  }
-
-  static Future<void> checkNotificationPermisstion() async {
-    final isAllowed = await AwesomeNotifications().isNotificationAllowed();
-    if (!isAllowed) {
-      AwesomeNotifications().requestPermissionToSendNotifications();
-    }
+    if (!created) throw StateError('Native notification was not created');
   }
 }

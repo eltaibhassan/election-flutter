@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:election/api.dart';
 import 'package:election/push_registration.dart';
+import 'package:election/push_notifications.dart';
 import 'package:election/remote_file.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:awesome_notifications/awesome_notifications.dart';
@@ -92,6 +93,7 @@ class AuthenController extends GetxController {
     // Before the epoch changes: nothing queued for the old account may
     // register this device again.
     PushRegistration.instance.endSession();
+    PushNotifications.instance.endSession(preserveUid: _auth.currentUser?.uid);
     SessionEpoch.bump();
     unawaited(RemoteFile.clear());
     PaintingBinding.instance.imageCache.clear();
@@ -425,6 +427,10 @@ class AuthenController extends GetxController {
     try {
       // Invalidates this installation's FCM token, so an identifier left on
       // the backend (failed or offline deregistration) cannot be delivered.
+      await FirebaseMessaging.instance
+          .setAutoInitEnabled(false)
+          .timeout(const Duration(seconds: 2))
+          .catchError((Object _) {});
       // ignore: deprecated_member_use
       await FirebaseMessaging.instance.deleteToken().timeout(
         const Duration(seconds: 8),

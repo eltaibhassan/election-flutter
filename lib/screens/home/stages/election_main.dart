@@ -1,8 +1,6 @@
-import 'package:election/controllers/auth_rep.dart';
 import 'package:election/utils/widget/api_failure.dart';
 // ignore_for_file: avoid_print
 import 'package:election/controllers/election_setting_controller.dart';
-import 'package:election/controllers/notification.dart';
 import 'package:election/controllers/upgrader.dart';
 import 'package:election/controllers/user_controller.dart';
 import 'package:election/controllers/voters_controller.dart';
@@ -15,7 +13,6 @@ import 'package:election/utils/widget/blank_screen_center.dart';
 import 'package:election/utils/widget/header.dart';
 import 'package:election/utils/widget/shimmer_list.dart';
 import 'package:election/utils/widget/stage_attendance_guard.dart';
-import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'package:election/screens/home/stages/stages/03_candidate_nominations/candidate_nominations.dart';
@@ -39,35 +36,6 @@ class _ElectionMainState extends State<ElectionMain> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       VoterController.instance.refreshApp();
-    });
-
-    PubController.checkNotificationPermisstion();
-    _registerMessagingOnce();
-  }
-
-  /// ElectionMain is rebuilt on navigation; FCM streams are app-wide, so
-  /// listening in every initState stacked duplicate listeners (and duplicate
-  /// local notifications). Register once per process.
-  static bool _messagingRegistered = false;
-
-  static void _registerMessagingOnce() {
-    FirebaseMessaging.instance
-        .subscribeToTopic('studenExitNotification')
-        .catchError(
-          (Object _) => debugPrint('Notification subscription unavailable'),
-        );
-    if (_messagingRegistered) return;
-    _messagingRegistered = true;
-    FirebaseMessaging.onMessage.listen((RemoteMessage message) async {
-      if (!AuthenController.instance.isLoggedIn) return;
-      final title = message.notification?.title;
-      final body = message.notification?.body;
-      if (title == null || body == null) return; // data-only message
-      try {
-        await PubController.createNotification(title: title, body: body);
-      } catch (_) {
-        debugPrint('Local notification unavailable');
-      }
     });
   }
 

@@ -4,6 +4,8 @@ import 'package:election/api.dart';
 import 'package:election/api_error.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter/foundation.dart';
+import 'package:get_storage/get_storage.dart';
 
 /// Push-notification registration with the backend (`/api/appapi/device/`).
 ///
@@ -25,13 +27,14 @@ import 'package:flutter/widgets.dart';
 /// Identifier type (FBA-004): the app registers legacy FCM registration
 /// tokens (`fcm_token`). Firebase Installation IDs need a notification sender
 /// that sends with `Message.fid`, and once an installation registers an FID,
-/// FCM rejects sends to its legacy tokens. The sender is outside both
-/// repositories and unverified, so moving to FIDs now could stop delivery.
+/// FCM rejects sends to its legacy tokens. Existing external senders remain
+/// unverified, so moving to FIDs now could stop delivery.
 /// The backend contract already accepts `type: 'fid'` for that coordinated
 /// migration. Token and FID APIs are never mixed in one build.
 class PushRegistration with WidgetsBindingObserver {
   PushRegistration({
     Future<String?> Function()? fetchToken,
+    Future<bool> Function()? prepare,
     Stream<String> Function()? tokenRefreshes,
     Future<void> Function(String token, String type)? put,
     Future<void> Function(String token, String type)? delete,
@@ -43,6 +46,9 @@ class PushRegistration with WidgetsBindingObserver {
     ],
     this.requestTimeout = const Duration(seconds: 8),
   }) : _fetchToken = fetchToken ?? _firebaseToken,
+       _prepare =
+           prepare ??
+           (fetchToken == null ? _firebasePrepare : () async => true),
        _tokenRefreshes = tokenRefreshes ?? _firebaseTokenRefreshes,
        _put = put ?? _apiPut,
        _delete = delete ?? _apiDelete,
@@ -54,6 +60,7 @@ class PushRegistration with WidgetsBindingObserver {
   static const identifierType = 'fcm_token';
 
   final Future<String?> Function() _fetchToken;
+  final Future<bool> Function() _prepare;
   final Stream<String> Function() _tokenRefreshes;
   final Future<void> Function(String token, String type) _put;
   final Future<void> Function(String token, String type) _delete;
@@ -182,8 +189,28 @@ class PushRegistration with WidgetsBindingObserver {
 
   Future<void> _register(int epoch, {String? token}) async {
     if (!_current(epoch)) return;
+    try {
+      if (!await _prepare().timeout(requestTimeout)) {
+        // Permission revoked in Settings: stop server delivery best-effort.
+        final registered = _registeredToken;
+        if (_current(epoch) && registered != null) {
+          await _delete(registered, identifierType).timeout(requestTimeout);
+          _registeredToken = null;
+          _registeredEpoch = null;
+        }
+        return;
+      }
+    } catch (error) {
+      if (_current(epoch)) _scheduleRetry(epoch, error);
+      return;
+    }
+    if (!_current(epoch)) return;
     final value = token ?? await _safeFetch();
-    if (value == null || value.isEmpty || !_current(epoch)) return;
+    if (!_current(epoch)) return;
+    if (value == null || value.isEmpty) {
+      _scheduleRetry(epoch, TimeoutException('Push identifier unavailable'));
+      return;
+    }
     _deviceToken = value;
     if (_registeredToken == value && _registeredEpoch == epoch) return;
     try {
@@ -237,21 +264,62 @@ class PushRegistration with WidgetsBindingObserver {
   }
 
   static String _describe(Object e) => e is ApiException
-      ? 'status=${e.status} key=${e.message}'
+      ? 'status=${e.status} kind=${e.kind.name}'
       : e.runtimeType.toString();
 
   // The legacy token APIs are deprecated in favour of FIDs; see the class
   // comment for why this release keeps them.
-  static Future<String?> _firebaseToken() =>
-      // ignore: deprecated_member_use
-      FirebaseMessaging.instance.getToken();
+  static bool _legacyTopicRemoved = false;
+
+  static Future<bool> _firebasePrepare() async {
+    final messaging = FirebaseMessaging.instance;
+    var settings = await messaging.getNotificationSettings();
+    final storage = GetStorage();
+    if (settings.authorizationStatus == AuthorizationStatus.notDetermined ||
+        (settings.authorizationStatus == AuthorizationStatus.denied &&
+            storage.read<bool>('push_permission_asked') != true)) {
+      await storage.write('push_permission_asked', true);
+      settings = await messaging.requestPermission(
+        alert: true,
+        badge: true,
+        sound: true,
+      );
+    }
+    return settings.authorizationStatus == AuthorizationStatus.authorized ||
+        settings.authorizationStatus == AuthorizationStatus.provisional;
+  }
+
+  static Future<String?> _firebaseToken() async {
+    final messaging = FirebaseMessaging.instance;
+    // Re-enable registration after logout before waiting for APNs: the iOS
+    // plugin skips APNs registration at cold start while auto-init is off.
+    await messaging.setAutoInitEnabled(true);
+    if (!kIsWeb &&
+        defaultTargetPlatform == TargetPlatform.iOS &&
+        await messaging.getAPNSToken() == null) {
+      return null;
+    }
+    // Leave the former shared topic; it has no election/account authorization boundary.
+    if (!_legacyTopicRemoved) {
+      try {
+        await messaging.unsubscribeFromTopic('studenExitNotification');
+        _legacyTopicRemoved = true;
+      } catch (_) {
+        debugPrint('Legacy push subscription cleanup unavailable');
+      }
+    }
+    // ignore: deprecated_member_use
+    return messaging.getToken();
+  }
 
   static Stream<String> _firebaseTokenRefreshes() =>
       // ignore: deprecated_member_use
       FirebaseMessaging.instance.onTokenRefresh;
 
-  static Future<void> _apiPut(String token, String type) =>
-      Api.putApi(path: Paths.device, data: {'token': token, 'type': type});
+  static Future<void> _apiPut(String token, String type) => Api.putApi(
+    path: Paths.device,
+    data: {'token': token, 'type': type, 'pushVersion': 1},
+  );
 
   static Future<void> _apiDelete(String token, String type) =>
       Api.deleteApi(path: Paths.device, data: {'token': token, 'type': type});

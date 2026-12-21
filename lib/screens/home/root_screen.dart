@@ -1,4 +1,5 @@
 import 'package:election/utils/widget/api_failure.dart';
+import 'package:election/push_notifications.dart';
 import 'package:election/controllers/connect_controller.dart';
 import 'package:election/controllers/theme_setting_controller.dart';
 import 'package:election/controllers/user_controller.dart';
@@ -25,6 +26,11 @@ class RootScreen extends StatelessWidget {
                 imageHeigh: .3,
               )
             : Obx(() {
+                if (UserController.instance.userInfo.value != null) {
+                  WidgetsBinding.instance.addPostFrameCallback(
+                    (_) => PushNotifications.instance.rootReady(),
+                  );
+                }
                 // Only block on the first profile load. Refreshes used to
                 // replace the whole tab (and dispose ElectionMain) each time.
                 return UserController.instance.isLoading &&

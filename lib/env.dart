@@ -17,15 +17,15 @@ class Env {
     required bool production,
     bool android = false,
   }) {
-    // final value = "https://intikhab.app";
+    final value = "https://intikhab.app";
     // TODOO: Uncomment this when we have a production URL
-    final value = configured.trim().isEmpty
-        ? (production
-              ? 'https://intikhab.app'
-              : android
-              ? 'http://10.0.2.2:3000'
-              : 'http://localhost:3000')
-        : configured.trim();
+    // final value = configured.trim().isEmpty
+    //     ? (production
+    //           ? 'https://intikhab.app'
+    //           : android
+    //           ? 'http://10.0.2.2:3000'
+    //           : 'http://localhost:3000')
+    //     : configured.trim();
     final uri = Uri.tryParse(value);
     if (uri == null ||
         !uri.hasAuthority ||

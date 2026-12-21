@@ -221,4 +221,28 @@ void main() {
       expect(UserController.instance.bioController.text, isEmpty);
     },
   );
+
+  testWidgets(
+    'the photo options sheet opens and its three actions are usable',
+    (tester) async {
+      await openScreen(tester);
+      await tester.tap(find.byIcon(Icons.edit));
+      await settle(tester);
+
+      // Regression: the sheet used to throw "No Material widget found" (ListTile).
+      expect(tester.takeException(), isNull);
+      // The CV tile behind the sheet plus the sheet's three actions.
+      expect(find.byType(ListTile), findsNWidgets(4));
+      expect(find.byIcon(Icons.photo_library_outlined), findsOneWidget);
+      expect(find.byIcon(Icons.camera_alt_outlined), findsOneWidget);
+      expect(find.byIcon(Icons.delete_outline), findsOneWidget);
+
+      // "Remove photo" closes the sheet and clears the photograph.
+      UserController.instance.avatarUrl.value = '/api/storage/photos/p.webp';
+      await tester.tap(find.byIcon(Icons.delete_outline));
+      await settle(tester);
+      expect(find.byType(ListTile), findsOneWidget);
+      expect(UserController.instance.avatarUrl.value, isEmpty);
+    },
+  );
 }

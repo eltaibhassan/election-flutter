@@ -486,50 +486,54 @@ class UserController extends GetxController {
   void showAvatarOptions() {
     Get.bottomSheet(
       SafeArea(
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-          decoration: BoxDecoration(
-            color: Get.theme.scaffoldBackgroundColor,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 42,
-                height: 5,
-                decoration: BoxDecoration(
-                  color: Get.theme.colorScheme.outlineVariant,
-                  borderRadius: BorderRadius.circular(10),
+        // Get.bottomSheet hosts the sheet in Flutter's own material library;
+        // these ListTiles are material_ui's and need its Material ancestor.
+        // The Material paints the sheet's colour and rounded top itself (a
+        // coloured box above the tiles would hide their ink splashes).
+        child: Material(
+          color: Get.theme.scaffoldBackgroundColor,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 42,
+                  height: 5,
+                  decoration: BoxDecoration(
+                    color: Get.theme.colorScheme.outlineVariant,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 20),
-              _bottomActionTile(
-                icon: Icons.photo_library_outlined,
-                title: 'choose_from_gallery'.tr,
-                onTap: () {
-                  Get.back();
-                  pickAvatarFromGallery();
-                },
-              ),
-              _bottomActionTile(
-                icon: Icons.camera_alt_outlined,
-                title: 'take_photo'.tr,
-                onTap: () {
-                  Get.back();
-                  pickAvatarFromCamera();
-                },
-              ),
-              _bottomActionTile(
-                icon: Icons.delete_outline,
-                title: 'remove_photo'.tr,
-                color: Colors.red,
-                onTap: () {
-                  Get.back();
-                  removeAvatar();
-                },
-              ),
-            ],
+                const SizedBox(height: 20),
+                _bottomActionTile(
+                  icon: Icons.photo_library_outlined,
+                  title: 'choose_from_gallery'.tr,
+                  onTap: () {
+                    Get.back();
+                    pickAvatarFromGallery();
+                  },
+                ),
+                _bottomActionTile(
+                  icon: Icons.camera_alt_outlined,
+                  title: 'take_photo'.tr,
+                  onTap: () {
+                    Get.back();
+                    pickAvatarFromCamera();
+                  },
+                ),
+                _bottomActionTile(
+                  icon: Icons.delete_outline,
+                  title: 'remove_photo'.tr,
+                  color: Colors.red,
+                  onTap: () {
+                    Get.back();
+                    removeAvatar();
+                  },
+                ),
+              ],
+            ),
           ),
         ),
       ),

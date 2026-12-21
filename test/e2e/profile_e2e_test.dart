@@ -79,6 +79,16 @@ void main() {
   setUp(() async {
     Get.testMode = true;
     Get.put<AuthenController>(_TokenAuth());
+    // Safety: never send a single request unless the app is really pointed at
+    // the local test server (e.g. Env.baseUrl could be hard-coded elsewhere).
+    if (enabled) {
+      final actual = Api.dioClient.options.baseUrl;
+      if (actual != _baseUrl || !actual.startsWith('http://127.0.0.1:')) {
+        throw StateError(
+          'E2E aborted: the app targets $actual, not the test server $_baseUrl',
+        );
+      }
+    }
     snacks = [];
     debugSnackOverride = (text, {required success}) =>
         snacks.add((text: text, success: success));

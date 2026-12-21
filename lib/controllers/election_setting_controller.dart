@@ -53,9 +53,11 @@ class ElectionSettingController extends GetxController
         : UserController.instance.userInfo.value?.attendedStatus;
   }
 
-  bool get attendanceBlocked =>
-      attendanceDenied.value ||
-      isStageAttendanceBlocked(currentStage, currentAttendance);
+  bool get attendanceBlocked => isAttendanceAccessBlocked(
+    stage: currentStage,
+    attendedStatus: currentAttendance,
+    deniedByServer: attendanceDenied.value,
+  );
 
   void markAttendanceDenied() {
     _accessVersion++;
@@ -130,19 +132,21 @@ class ElectionSettingController extends GetxController
           final next = ElectionSettingModel.fromJson(parsed);
           _receivedAt = DateTime.now().millisecondsSinceEpoch;
           _electionSettings.value = next;
+          attendanceDenied.value = false;
           if (previous != null &&
               (previous.id != next.id ||
                   previous.stageAccess?.stage?.name !=
                       next.stageAccess?.stage?.name)) {
             if (Get.isRegistered<VoterController>()) {
               VoterController.instance.resetSession();
-              unawaited(VoterController.instance.getVoters());
+              if (!attendanceBlocked && currentStage != null) {
+                unawaited(VoterController.instance.getVoters());
+              }
             }
             if (Get.isRegistered<VoitingController>()) {
               VoitingController.instance.resetSession();
             }
           }
-          attendanceDenied.value = false;
           _accessRefresh ??= Timer.periodic(const Duration(seconds: 15), (_) {
             if (WidgetsBinding.instance.lifecycleState ==
                 AppLifecycleState.resumed) {

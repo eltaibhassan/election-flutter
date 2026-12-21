@@ -7,7 +7,11 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:cupertino_ui/cupertino_ui.dart'
+    show GlobalCupertinoLocalizations;
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart'
+    as flutter_l10n;
 import 'package:get/get.dart';
 import 'package:election/controllers/theme_setting_controller.dart';
 import 'package:election/localization/translate.dart';
@@ -60,11 +64,23 @@ class MyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Obx(() {
+      final locale = ThemeSettingController.instance.locale.value;
       return GetMaterialApp(
         translations: LocaleString(),
-        locale: ThemeSettingController.instance.locale.value,
+        locale: locale,
         // English is incomplete; fall back to Arabic instead of raw keys.
         fallbackLocale: AppLocale.arabicLocale,
+        supportedLocales: AppLocale.supportedLocales,
+        localizationsDelegates: const [
+          GlobalMaterialLocalizations.delegate,
+          flutter_l10n.GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+          // GetMaterialApp still resolves Flutter Material localizations.
+          // ignore: deprecated_member_use
+          flutter_l10n.GlobalMaterialLocalizations.delegate,
+          // ignore: deprecated_member_use
+          flutter_l10n.GlobalCupertinoLocalizations.delegate,
+        ],
         title: 'app_name'.tr,
         // GetMaterialApp is built on package:flutter/material.dart, whose
         // ThemeData, MaterialLocalizations and ScaffoldMessenger differ from
@@ -73,8 +89,11 @@ class MyApp extends StatelessWidget {
           data: ThemeSettingController.instance.theme.value,
           child: Localizations.override(
             context: context,
-            delegates: const [DefaultMaterialLocalizations.delegate],
-            child: ScaffoldMessenger(child: child!),
+            delegates: const [GlobalMaterialLocalizations.delegate],
+            child: Directionality(
+              textDirection: AppLocale.textDirectionOf(locale),
+              child: ScaffoldMessenger(child: child!),
+            ),
           ),
         ),
         debugShowCheckedModeBanner: false,

@@ -264,16 +264,13 @@ void main() {
     });
   }
 
-  test('profile updates preserve loaded fields and omit an invalid empty photograph', () async {
+  test('profile updates send only what changed and never an unchanged field', () async {
     final user = Get.put(UserController());
     adapter.respond = (r) {
       if (r.method == 'PATCH') {
         expect(r.path, Paths.voters);
-        expect(r.data, {
-          '_id': 'member',
-          'cv': '/api/storage/cv.pdf',
-          'bio': 'Saved bio',
-        });
+        // Photograph and CV were not edited: they are not part of the request.
+        expect(r.data, {'_id': 'member', 'bio': 'Edited bio text'});
         return ok({'_id': 'member'});
       }
       return ok({
@@ -286,6 +283,10 @@ void main() {
     await user.loadInitialData();
     expect(user.bioController.text, 'Saved bio');
     expect(user.cvUrl.value, '/api/storage/cv.pdf');
+    // Nothing edited: no write at all.
+    await user.updateUserProfile();
+    expect(adapter.requests.where((r) => r.method == 'PATCH'), isEmpty);
+    user.bioController.text = 'Edited bio text';
     await user.updateUserProfile();
     expect(user.isSaving.value, isFalse);
     expect(adapter.requests.where((r) => r.method == 'PATCH'), hasLength(1));

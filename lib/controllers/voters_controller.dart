@@ -101,10 +101,17 @@ class VoterController extends GetxController {
     final settingsLoaded = await ElectionSettingController.instance
         .getElectionSettings();
     if (!settingsLoaded) return false;
-    await Future.wait([UserController.instance.getUserProfile(), getVoters()]);
+    await UserController.instance.getUserProfile();
+    final settings = ElectionSettingController.instance;
+    // Attendance and a missing stage are full-screen states. Fetching the
+    // voter list here would surface a second error snack on top of them.
+    if (settings.attendanceBlocked || settings.currentStage == null) {
+      return true;
+    }
+    await getVoters();
     // Results are only served during the two publication stages; asking
     // earlier returns 403 "Results not published".
-    if (ElectionSettingController.instance.isResultsStage) {
+    if (settings.isResultsStage) {
       await VoitingController.instance.getVoting();
     }
     return true;
@@ -174,8 +181,12 @@ class VoterController extends GetxController {
     } catch (e) {
       if (epoch == SessionEpoch.value && generation == _listGeneration) {
         _voters.value = null;
-        errorKey.value = Api.toApiException(e).message;
-        Api.showApiError(e);
+        final ex = Api.toApiException(e);
+        errorKey.value = ex.message;
+        // These two states already have a dedicated home screen.
+        if (ex.message != 'attend_required' && ex.message != 'no_stage_found') {
+          Api.showApiError(ex);
+        }
       }
       return false;
     } finally {

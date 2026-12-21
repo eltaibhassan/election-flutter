@@ -119,6 +119,7 @@ class _ElectionMainState extends State<ElectionMain> {
       stage: stage,
       attendedStatus: controller.currentAttendance,
       deniedByServer: controller.attendanceDenied.value,
+      onRefresh: VoterController.instance.refreshApp,
       builder: (_) => stage == null
           ? BlankScreen(subTitle: "no_stage_found".tr)
           : buildStage(stage),

@@ -17,6 +17,8 @@ class Env {
     required bool production,
     bool android = false,
   }) {
+    // final value = "https://intikhab.app";
+    // TODOO: Uncomment this when we have a production URL
     final value = configured.trim().isEmpty
         ? (production
               ? 'https://intikhab.app'

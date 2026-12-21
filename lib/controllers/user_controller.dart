@@ -5,6 +5,7 @@ import 'package:election/api.dart';
 import 'package:election/remote_file.dart';
 import 'package:election/models/voters.dart';
 import 'package:election/utils/function/pub_funtion.dart';
+import 'package:election/utils/function/validator.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
@@ -30,6 +31,15 @@ class UserController extends GetxController {
 
   final isSaving = false.obs;
   final isInitializingProfile = false.obs;
+
+  /// Backend upload limit (`MAX_UPLOAD_BYTES`, default 10 MiB).
+  static const int maxUploadBytes = 10 * 1024 * 1024;
+
+  /// Uploads that already succeeded for the file currently picked. When the
+  /// profile PATCH fails after an upload, a retry reuses the stored URL
+  /// instead of uploading (and orphaning) the same file again.
+  ({String path, String url})? _avatarUpload;
+  ({String path, String url})? _cvUpload;
 
   final ImagePicker _picker = ImagePicker();
 
@@ -81,10 +91,43 @@ class UserController extends GetxController {
     }
   }
 
+  /// The biography the server really holds. A voter without one is parsed with
+  /// [kNoBioPlaceholder]; that display text must not enter the editor, or the
+  /// next save (even of just the photo) would persist it as the voter's bio.
+  String get _serverBio {
+    final bio = userInfo.value?.bio.trim() ?? '';
+    return bio == kNoBioPlaceholder ? '' : bio;
+  }
+
+  String get _serverPhoto => userInfo.value?.photoURL.trim() ?? '';
+  String get _serverCv => userInfo.value?.cv.trim() ?? '';
+
+  /// Unsaved picks belong to one visit of the screen; a fresh visit starts
+  /// from the saved profile.
+  void _discardPendingEdits() {
+    avatarFile.value = null;
+    cvFile.value = null;
+    _avatarUpload = null;
+    _cvUpload = null;
+  }
+
+  /// The biography is optional; a non-empty one follows the shared length rule.
+  ///
+  /// A biography the voter did not touch is never re-validated: one written on
+  /// the web (rich text) can be longer than the app's limit and must not
+  /// block saving an unrelated photo or CV change.
+  String? validateBio(String? value) {
+    final text = (value ?? '').trim();
+    if (text.isEmpty || text == _serverBio) return null;
+    return MyValidator.mixLong(text);
+  }
+
   Future<void> loadInitialData() async {
+    if (isSaving.value) return;
     final epoch = SessionEpoch.value;
     isInitializingProfile.value = true;
     try {
+      _discardPendingEdits();
       if (userInfo.value == null) {
         phoneText.value = '';
         bioText.value = '';
@@ -99,7 +142,7 @@ class UserController extends GetxController {
         'mobile',
         'phoneNumber',
       ]);
-      bioController.text = _readString(user, ['bio', 'description', 'about']);
+      bioController.text = _serverBio;
       avatarUrl.value = _readString(user, [
         'photoURL',
         'image',
@@ -199,70 +242,111 @@ class UserController extends GetxController {
     avatarUrl.value = '';
     cvFile.value = null;
     cvUrl.value = '';
+    _avatarUpload = null;
+    _cvUpload = null;
     bioController.clear();
     phoneController.clear();
   }
 
+  /// Uploads [path] unless the same file was already uploaded by an earlier,
+  /// failed save attempt.
+  Future<String> _upload({
+    required String path,
+    required ({String path, String url})? cached,
+    required void Function(({String path, String url})) remember,
+    String? directory,
+  }) async {
+    if (cached != null && cached.path == path) return cached.url;
+    final formData = dio.FormData.fromMap({
+      'directory': ?directory,
+      'file': await dio.MultipartFile.fromFile(path),
+    });
+    final url = await Api.uploadFile(path: Paths.storage, formData: formData);
+    if (url == null || url.isEmpty) throw ApiException('INVALID_RESPONSE');
+    remember((path: path, url: url));
+    return url;
+  }
+
+  /// Saves only what the voter changed. Fields left alone are not sent, so
+  /// they cannot be overwritten (or re-validated) by an unrelated edit.
   Future<void> updateUserProfile() async {
     if (isSaving.value || isInitializingProfile.value) return;
     final epoch = SessionEpoch.value;
     final voterId = userInfo.value?.id;
     if (voterId == null || voterId.isEmpty) return;
 
+    final bio = bioController.text.trim();
+    final bioError = validateBio(bio);
+    if (bioError != null) {
+      _showError(bioError);
+      return;
+    }
+
+    final pendingAvatar = avatarFile.value;
+    final pendingCv = cvFile.value;
+    if (pendingCv != null && (pendingCv.path ?? '').isEmpty) {
+      _showError('failed_to_pick_file'.tr);
+      return;
+    }
+
+    final photoChanged =
+        pendingAvatar != null || avatarUrl.value.trim() != _serverPhoto;
+    final cvChanged = pendingCv != null || cvUrl.value.trim() != _serverCv;
+    final bioChanged = bio != _serverBio;
+    if (!photoChanged && !cvChanged && !bioChanged) {
+      _showSuccess('profile_updated_successfully'.tr);
+      return;
+    }
+
     try {
       isSaving.value = true;
 
-      String finalAvatarUrl = avatarUrl.value;
-      String finalCvUrl = cvUrl.value;
+      var photo = avatarUrl.value.trim();
+      var cv = cvUrl.value.trim();
 
-      if (avatarFile.value != null) {
-        final formData = dio.FormData.fromMap({
-          'directory': 'photos',
-          'file': await dio.MultipartFile.fromFile(avatarFile.value!.path),
-        });
-
-        final uploadedAvatarUrl = await Api.uploadFile(
-          path: Paths.storage,
-          formData: formData,
+      if (pendingAvatar != null) {
+        photo = await _upload(
+          path: pendingAvatar.path,
+          cached: _avatarUpload,
+          remember: (v) => _avatarUpload = v,
+          directory: 'photos',
         );
-
-        if (uploadedAvatarUrl != null && uploadedAvatarUrl.isNotEmpty) {
-          finalAvatarUrl = uploadedAvatarUrl;
-        }
       }
-
-      if (cvFile.value?.path != null && cvFile.value!.path!.isNotEmpty) {
-        final formData = dio.FormData.fromMap({
-          'file': await dio.MultipartFile.fromFile(cvFile.value!.path!),
-        });
-
-        final uploadedCvUrl = await Api.uploadFile(
-          path: Paths.storage,
-          formData: formData,
+      if (pendingCv != null) {
+        cv = await _upload(
+          path: pendingCv.path!,
+          cached: _cvUpload,
+          remember: (v) => _cvUpload = v,
         );
-
-        if (uploadedCvUrl != null && uploadedCvUrl.isNotEmpty) {
-          finalCvUrl = uploadedCvUrl;
-        }
       }
 
       if (epoch != SessionEpoch.value) return;
-      final query = {
-        "_id": voterId,
-        if (finalAvatarUrl.isNotEmpty) "photoURL": finalAvatarUrl,
-        "cv": finalCvUrl,
-        "bio": bioController.text.trim(),
+      final body = <String, dynamic>{
+        '_id': voterId,
+        if (photoChanged) 'photoURL': photo,
+        if (cvChanged) 'cv': cv,
+        if (bioChanged) 'bio': bio,
       };
 
-      final res = await Api.patchApi(path: Paths.voters, data: query);
+      final res = await Api.patchApi(path: Paths.voters, data: body);
 
       if (epoch != SessionEpoch.value) return;
       if (res.statusCode == 200 || res.statusCode == 201) {
-        avatarUrl.value = finalAvatarUrl;
-        cvUrl.value = finalCvUrl;
-
+        avatarUrl.value = photo;
+        cvUrl.value = cv;
         avatarFile.value = null;
         cvFile.value = null;
+        _avatarUpload = null;
+        _cvUpload = null;
+
+        // Keep the cached profile in step with what was just saved, so the
+        // screen still shows it if the confirming reload below fails (rate
+        // limit, offline) instead of reverting to the previous values.
+        userInfo.value = userInfo.value?.copyWith(
+          photoURL: photo,
+          cv: cv,
+          bio: bio,
+        );
 
         await getUserProfile(force: true);
 
@@ -278,7 +362,7 @@ class UserController extends GetxController {
       _showError(
         ex.message == 'unknown_error_occurred'
             ? 'failed_to_update_profile'.tr
-            : ex.message.tr,
+            : ex.localizedMessage,
       );
     } finally {
       if (epoch == SessionEpoch.value) isSaving.value = false;
@@ -312,6 +396,7 @@ class UserController extends GetxController {
 
       avatarFile.value = File(image.path);
       avatarUrl.value = '';
+      _avatarUpload = null;
     } catch (_) {
       _showError('failed_to_pick_image'.tr);
     }
@@ -329,6 +414,7 @@ class UserController extends GetxController {
 
       avatarFile.value = File(image.path);
       avatarUrl.value = '';
+      _avatarUpload = null;
     } catch (_) {
       _showError('failed_to_capture_image'.tr);
     }
@@ -337,6 +423,7 @@ class UserController extends GetxController {
   void removeAvatar() {
     avatarFile.value = null;
     avatarUrl.value = '';
+    _avatarUpload = null;
   }
 
   Future<void> pickCvFile() async {
@@ -347,9 +434,19 @@ class UserController extends GetxController {
       );
 
       if (file == null) return;
+      if ((file.path ?? '').isEmpty) {
+        _showError('failed_to_pick_file'.tr);
+        return;
+      }
+      final size = file.lengthSync() ?? await file.length();
+      if (size != null && size > maxUploadBytes) {
+        _showError('PAYLOAD_TOO_LARGE'.tr);
+        return;
+      }
 
       cvFile.value = file;
       cvUrl.value = '';
+      _cvUpload = null;
     } catch (_) {
       _showError('failed_to_pick_file'.tr);
     }
@@ -358,6 +455,7 @@ class UserController extends GetxController {
   void removeCv() {
     cvFile.value = null;
     cvUrl.value = '';
+    _cvUpload = null;
   }
 
   Future<void> openCv() async {

@@ -1,5 +1,6 @@
 // profile_header.dart
 import 'package:election/controllers/user_controller.dart';
+import 'package:election/media_url.dart';
 import 'package:election/utils/constants/color.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
@@ -16,13 +17,16 @@ class ProfileHeaderCard extends StatelessWidget {
 
     return Obx(() {
       final hasLocalImage = controller.avatarFile.value != null;
-      final hasNetworkImage = controller.avatarUrl.value.isNotEmpty;
+      // Uploads return a path relative to the API origin when the backend has
+      // no public URL configured; resolve it like every other media widget.
+      final networkUrl = resolveMediaUrl(controller.avatarUrl.value);
+      final hasNetworkImage = networkUrl.isNotEmpty;
 
       ImageProvider? imageProvider;
       if (hasLocalImage) {
         imageProvider = FileImage(controller.avatarFile.value!);
       } else if (hasNetworkImage) {
-        imageProvider = NetworkImage(controller.avatarUrl.value);
+        imageProvider = NetworkImage(networkUrl);
       }
 
       return Container(

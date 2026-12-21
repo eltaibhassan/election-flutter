@@ -1,4 +1,5 @@
 // voter_model.dart
+import 'package:election/utils/function/bio_text.dart';
 
 /// Pagination meta: { page, limit, total, pages }
 class VotersMeta {
@@ -170,6 +171,11 @@ String vVoteStatusToJson(VoteStatus v) {
   }
 }
 
+/// Display text shown when a voter has no biography. The backend omits `bio`
+/// for voters who never wrote one, so this is a *display* default and must
+/// never be treated as the voter's own text (it would be saved back).
+const String kNoBioPlaceholder = 'لا يوجد وصف';
+
 class VotersModel {
   final String id;
   final String fullName;
@@ -206,7 +212,9 @@ class VotersModel {
       photoURL: (json['photoURL'] ?? json['photo'] ?? '').toString(),
       cv: (json['cv'] ?? '').toString(),
       phone: (json['phone'] ?? '').toString(),
-      bio: (json['bio'] ?? 'لا يوجد وصف').toString(),
+      bio: json['bio'] == null
+          ? kNoBioPlaceholder
+          : bioToPlainText(json['bio'].toString()),
       nominatedBy: json['nominatedBy'] != null
           ? NominatedModel.fromJson(json['nominatedBy'])
           : null,
@@ -270,12 +278,13 @@ class VotersModel {
       cv: cv ?? this.cv,
       phone: phone ?? this.phone,
       bio: bio ?? this.bio,
+      // Omitted arguments keep the current value (they used to reset to null).
       nominatedBy: nominatedBy != null
           ? NominatedModel.fromJson(nominatedBy as Map<String, dynamic>)
-          : null,
+          : this.nominatedBy,
       secondedBy: secondedBy != null
           ? NominatedModel.fromJson(secondedBy as Map<String, dynamic>)
-          : null,
+          : this.secondedBy,
       vCandidateStatus: vCandidateStatus ?? this.vCandidateStatus,
       attendedStatus: attendedStatus ?? this.attendedStatus,
       voteStatus: voteStatus ?? this.voteStatus,

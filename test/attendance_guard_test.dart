@@ -85,9 +85,16 @@ void main() {
               blocked ? findsNothing : findsOneWidget,
             );
             if (blocked) {
+              expect(
+                find.text(
+                  'سجّل حضورك لدى لجنة الانتخابات لتتمكن من متابعة المرحلة الحالية.',
+                ),
+                findsOneWidget,
+              );
               expect(find.byType(Image), findsNothing);
               expect(find.text('عفوا'), findsNothing);
               expect(find.byType(ElevatedButton), findsNothing);
+              expect(find.text('لا توجد مرحلة متاحة حاليا'), findsNothing);
             }
           },
         );
@@ -144,8 +151,53 @@ void main() {
       );
       expect(find.text('الحضور مطلوب'), findsOneWidget);
       expect(find.text('No stage found'), findsNothing);
+      expect(find.text('لا توجد مرحلة متاحة حاليا'), findsNothing);
     },
   );
+
+  testWidgets(
+    'a missing stage still shows only the attendance alert when not attended',
+    (tester) async {
+      await tester.pumpWidget(
+        GetMaterialApp(
+          translations: LocaleString(),
+          locale: const Locale('ar', 'SD'),
+          home: Scaffold(
+            body: StageAttendanceGuard(
+              stage: null,
+              attendedStatus: AttendedStatus.notAttended,
+              builder: (_) => const Text('لا توجد مرحلة متاحة حاليا'),
+            ),
+          ),
+        ),
+      );
+      expect(find.text('الحضور مطلوب'), findsOneWidget);
+      expect(
+        find.text(
+          'سجّل حضورك لدى لجنة الانتخابات لتتمكن من متابعة المرحلة الحالية.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('لا توجد مرحلة متاحة حاليا'), findsNothing);
+    },
+  );
+
+  test('missing stage blocks access until attendance is confirmed', () {
+    expect(
+      isAttendanceAccessBlocked(
+        stage: null,
+        attendedStatus: AttendedStatus.notAttended,
+      ),
+      isTrue,
+    );
+    expect(
+      isAttendanceAccessBlocked(
+        stage: null,
+        attendedStatus: AttendedStatus.attended,
+      ),
+      isFalse,
+    );
+  });
 
   test('parses authoritative stage/attendance independently of legacy election flags', () {
     final settings = ElectionSettingModel.fromJson({

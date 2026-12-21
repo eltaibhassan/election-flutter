@@ -11,6 +11,8 @@ class ThemeSettingController extends GetxController {
   Rx<Locale> locale = AppLocale.arabicLocale.obs;
   bool isArabic = true;
 
+  TextDirection get textDirection => AppLocale.textDirectionOf(locale.value);
+
   Rx<ThemeData> theme = AppTheme.lightTheme.obs;
   bool isLightTheme = true;
 

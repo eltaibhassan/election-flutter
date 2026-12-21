@@ -502,4 +502,53 @@ void main() {
       VoteStatus.voted,
     );
   });
+
+  test('refresh skips the voter list while attendance is required', () async {
+    adapter.routes['GET /api/appapi/electionsettings/'] = (o, n) => _json(200, {
+      'ok': true,
+      'data': {
+        'stageAccess': {
+          'stage': {
+            'name': 'CandidateNominations',
+            'enabled': true,
+            'startDate': 0,
+            'endDate': 9999999999999,
+            'attendRequired': true,
+          },
+          'attendedStatus': 'NotAttended',
+          'checkedAt': 1,
+        },
+      },
+    });
+    adapter.routes['GET /api/appapi/user/'] = (o, n) =>
+        _json(200, _user('NotVoted'));
+    adapter.routes['GET /api/appapi/voters/'] = (o, n) =>
+        _json(403, _err('NO_ACTIVE_STAGE', 'Stage not found'));
+
+    expect(await voters.refreshApp(), isTrue);
+    expect(adapter.calls.where((c) => c == 'GET /api/appapi/voters/'), isEmpty);
+    expect(snacks, isEmpty);
+    expect(ElectionSettingController.instance.attendanceBlocked, isTrue);
+  });
+
+  test('refresh skips the voter list when no stage is active', () async {
+    adapter.routes['GET /api/appapi/electionsettings/'] = (o, n) => _json(200, {
+      'ok': true,
+      'data': {
+        'stageAccess': {
+          'stage': null,
+          'attendedStatus': 'Attended',
+          'checkedAt': 1,
+        },
+      },
+    });
+    adapter.routes['GET /api/appapi/user/'] = (o, n) =>
+        _json(200, _user('NotVoted'));
+    adapter.routes['GET /api/appapi/voters/'] = (o, n) =>
+        _json(403, _err('NO_ACTIVE_STAGE', 'Stage not found'));
+
+    expect(await voters.refreshApp(), isTrue);
+    expect(adapter.calls.where((c) => c == 'GET /api/appapi/voters/'), isEmpty);
+    expect(snacks, isEmpty);
+  });
 }

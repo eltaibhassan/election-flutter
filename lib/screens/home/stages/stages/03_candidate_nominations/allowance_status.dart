@@ -1,5 +1,5 @@
 import 'package:election/controllers/voters_controller.dart';
-import 'package:election/controllers/delegation_controller.dart';
+import 'package:election/controllers/electoral_profile_controller.dart';
 import 'package:election/controllers/user_controller.dart';
 import 'package:election/utils/widget/electoral_progress.dart';
 import 'package:get/get.dart';
@@ -11,7 +11,7 @@ class NominationAllowanceStatus extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Obx(() {
     final controller = VoterController.instance;
-    final delegation = DelegationController.instance;
+    final delegation = ElectoralProfileController.instance;
     final allowance = controller.participationAllowance;
     final represented = delegation.representedId(
       UserController.instance.userInfo.value?.id,

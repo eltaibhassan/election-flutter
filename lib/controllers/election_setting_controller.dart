@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:election/api.dart';
 import 'package:election/controllers/delegation_controller.dart';
+import 'package:election/controllers/electoral_profile_controller.dart';
 import 'package:election/controllers/user_controller.dart';
 import 'package:election/controllers/voters_controller.dart';
 import 'package:election/controllers/voiting.controller.dart';
@@ -151,6 +152,10 @@ class ElectionSettingController extends GetxController
             if (previous.id != next.id &&
                 Get.isRegistered<DelegationController>()) {
               DelegationController.instance.resetSession();
+            }
+            if (previous.id != next.id &&
+                Get.isRegistered<ElectoralProfileController>()) {
+              ElectoralProfileController.instance.resetSession();
             }
           }
           // Delegation status follows the same cadence as the settings, so an

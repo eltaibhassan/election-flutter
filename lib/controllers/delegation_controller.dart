@@ -4,20 +4,16 @@ import 'dart:io';
 import 'package:dio/dio.dart' as dio;
 import 'package:election/api.dart';
 import 'package:election/controllers/election_setting_controller.dart';
-import 'package:election/controllers/voters_controller.dart';
 import 'package:election/models/delegation.dart';
 import 'package:election/utils/function/delegation_validation.dart';
 import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
 
-/// Every attendance-required electoral action a delegation can be used for.
-/// The participation identity belongs to ONE action at a time.
-enum DelegatedAction { vote, nominate, endorse, appeal, confirm, withdraw }
-
-/// Election delegations: the voter's own requests (principal), the approvals
-/// that name them as proxy, and the participation identity chosen for the
-/// current action. Everything is cleared on logout, account switch and when the
-/// election changes, so a principal is never carried over between sessions.
+/// Election delegations: the voter's own requests (principal) and the approvals
+/// that name them as proxy, with their operational availability. WHICH of them
+/// is used right now is the business of `ElectoralProfileController`.
+/// Everything is cleared on logout, account switch and when the election
+/// changes, so a principal is never carried over between sessions.
 class DelegationController extends GetxController {
   static DelegationController get instance => Get.find();
 
@@ -25,18 +21,6 @@ class DelegationController extends GetxController {
   final isLoading = false.obs;
   final isSubmitting = false.obs;
   final errorKey = RxnString();
-
-  /// Id of the approved delegation the voter acts under, or null for "myself".
-  /// Chosen explicitly by the voter; never replaced silently.
-  final selectedDelegationId = RxnString();
-
-  /// The electoral action the current choice was made for. Entering a
-  /// different action starts again from "myself".
-  final selectedAction = Rxn<DelegatedAction>();
-
-  /// The chosen delegation is no longer approved (revoked, cancelled...). The
-  /// voter must choose again; it is NOT replaced by "myself" behind their back.
-  final selectionLost = false.obs;
 
   int _generation = 0;
   bool _fetching = false;
@@ -65,76 +49,6 @@ class DelegationController extends GetxController {
       (data.value?.snapshot.access.proxyCanActNow ?? false) ||
       access.proxyCanActNow;
 
-  /// Approved delegations only: those are the ones a voter can be offered.
-  List<AssignedDelegation> get offered => assigned;
-
-  /// Whom the signed-in voter acts for in the current action: the principal of
-  /// the chosen delegation, otherwise the voter themself ([self]).
-  String? representedId(String? self) =>
-      selectedDelegation?.principalId ??
-      (selectedDelegationId.value == null ? self : null);
-
-  /// Why the chosen identity cannot be used right now, or null when it can
-  /// (also null for "myself"). A vanished delegation is reported too.
-  String? get blockedReasonKey {
-    if (selectedDelegationId.value == null) return null;
-    final d = selectedDelegation;
-    if (d == null) return 'delegation_unavailable_generic';
-    return d.usable ? null : d.availability.explanationKey;
-  }
-
-  bool get blocked => blockedReasonKey != null;
-
-  /// The request fields that carry the delegation (empty for "myself" and
-  /// whenever the choice is not usable: nothing is ever sent for a blocked
-  /// identity).
-  Map<String, dynamic> get delegationFields {
-    final d = selectedDelegation;
-    return d != null && d.usable ? {'delegationId': d.id} : const {};
-  }
-
-  /// Called when an action screen/sheet appears. A choice made for another
-  /// action never carries over.
-  void enterAction(DelegatedAction action) {
-    if (selectedAction.value != action) {
-      if (action == DelegatedAction.vote &&
-          Get.isRegistered<VoterController>()) {
-        VoterController.instance.clearSelection();
-      }
-      selectedDelegationId.value = null;
-      selectionLost.value = false;
-      selectedAction.value = action;
-    }
-  }
-
-  /// Called when an action screen/sheet goes away.
-  void leaveAction(DelegatedAction action) {
-    if (selectedAction.value == action) {
-      selectedDelegationId.value = null;
-      selectionLost.value = false;
-      selectedAction.value = null;
-    }
-  }
-
-  AssignedDelegation? get selectedDelegation {
-    final id = selectedDelegationId.value;
-    if (id == null) return null;
-    for (final d in assigned) {
-      if (d.id == id) return d;
-    }
-    return null;
-  }
-
-  void selectIdentity(String? delegationId) {
-    if (selectedAction.value == DelegatedAction.vote &&
-        selectedDelegationId.value != delegationId &&
-        Get.isRegistered<VoterController>()) {
-      VoterController.instance.clearSelection();
-    }
-    selectedDelegationId.value = delegationId;
-    selectionLost.value = false;
-  }
-
   void resetSession() {
     _generation++;
     _fetching = false;
@@ -142,13 +56,31 @@ class DelegationController extends GetxController {
     isLoading.value = false;
     isSubmitting.value = false;
     errorKey.value = null;
-    selectedDelegationId.value = null;
-    selectedAction.value = null;
-    selectionLost.value = false;
   }
 
-  Future<bool> fetch() async {
-    if (_fetching) return false;
+  Future<bool>? _inflight;
+
+  Future<bool> fetch() {
+    if (_fetching) return Future.value(false);
+    final run = _run();
+    _inflight = run;
+    return run.whenComplete(() {
+      if (identical(_inflight, run)) _inflight = null;
+    });
+  }
+
+  /// Fresh data, awaited: waits for a request already in flight (its answer may
+  /// predate the caller's reason to refresh) and then fetches again.
+  Future<bool> refreshNow() async {
+    while (_fetching) {
+      final pending = _inflight;
+      if (pending == null) break;
+      await pending.catchError((_) => false);
+    }
+    return fetch();
+  }
+
+  Future<bool> _run() async {
     _fetching = true;
     final generation = ++_generation;
     final epoch = SessionEpoch.value;
@@ -165,10 +97,6 @@ class DelegationController extends GetxController {
           Map<String, dynamic>.from(body['data'] as Map),
         );
         data.value = next;
-        final selected = selectedDelegationId.value;
-        if (selected != null && !next.asProxy.any((d) => d.id == selected)) {
-          selectionLost.value = true;
-        }
         return true;
       }
       throw ApiException('INVALID_RESPONSE');

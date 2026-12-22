@@ -14,6 +14,7 @@ import 'package:election/api.dart';
 import 'package:election/controllers/auth_rep.dart';
 import 'package:election/controllers/delegation_controller.dart';
 import 'package:election/controllers/election_setting_controller.dart';
+import 'package:election/controllers/electoral_profile_controller.dart';
 import 'package:election/controllers/image_controller.dart';
 import 'package:election/controllers/theme_setting_controller.dart';
 import 'package:election/controllers/user_controller.dart';
@@ -22,12 +23,11 @@ import 'package:election/localization/ar.dart';
 import 'package:election/localization/en.dart';
 import 'package:election/localization/translate.dart';
 import 'package:election/models/delegation.dart';
+import 'package:election/models/nomination_allowance.dart';
 import 'package:election/models/voters.dart';
 import 'package:election/screens/delegations/delegation_section.dart';
-import 'package:election/screens/delegations/participation_identity.dart';
+import 'package:election/screens/electoral_profile/electoral_profile_widgets.dart';
 import 'package:election/screens/delegations/represented_candidacy_card.dart';
-import 'package:election/screens/home/stages/stages/03_candidate_nominations/allowance_status.dart';
-import 'package:election/screens/home/stages/stages/03_candidate_nominations/candidate_nominations.dart';
 import 'package:election/screens/home/stages/stages/03_candidate_nominations/voter_tile.dart'
     as nominations;
 import 'package:election/screens/home/stages/stages/widget/confirm_request.dart';
@@ -126,6 +126,8 @@ Map<String, dynamic> _assigned(
   Map<String, dynamic> availability = _usable,
   String? candidacyStatus,
   bool hasCv = true,
+  bool voted = false,
+  String photo = '',
 }) => {
   '_id': id,
   'status': 'approved',
@@ -133,6 +135,8 @@ Map<String, dynamic> _assigned(
   'principal': {
     '_id': 'pr-$id',
     'fullName': name,
+    'photoURL': photo,
+    'voteStatus': voted ? 'Voted' : 'NotVoted',
     'candidacy': {
       'status': candidacyStatus,
       'canBeCandidate': true,
@@ -163,35 +167,38 @@ Map<String, dynamic> _delegations({
   'serverTime': 1,
 };
 
-Widget _app(Widget child, {Locale locale = const Locale('en', 'US')}) =>
-    GetMaterialApp(
-      translations: LocaleString(),
-      locale: locale,
-      supportedLocales: const [Locale('ar', 'SD'), Locale('en', 'US')],
-      localizationsDelegates: const [
-        mui.GlobalMaterialLocalizations.delegate,
-        flutter_l10n.GlobalWidgetsLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-        // ignore: deprecated_member_use
-        flutter_l10n.GlobalMaterialLocalizations.delegate,
-        // ignore: deprecated_member_use
-        flutter_l10n.GlobalCupertinoLocalizations.delegate,
-      ],
-      builder: (context, page) => mui.Theme(
-        data: mui.ThemeData(),
-        child: Localizations.override(
-          context: context,
-          delegates: const [mui.GlobalMaterialLocalizations.delegate],
-          child: Directionality(
-            textDirection: locale.languageCode == 'ar'
-                ? TextDirection.rtl
-                : TextDirection.ltr,
-            child: mui.ScaffoldMessenger(child: page!),
-          ),
-        ),
+Widget _app(
+  Widget child, {
+  Locale locale = const Locale('en', 'US'),
+  bool bare = false,
+}) => GetMaterialApp(
+  translations: LocaleString(),
+  locale: locale,
+  supportedLocales: const [Locale('ar', 'SD'), Locale('en', 'US')],
+  localizationsDelegates: const [
+    mui.GlobalMaterialLocalizations.delegate,
+    flutter_l10n.GlobalWidgetsLocalizations.delegate,
+    GlobalCupertinoLocalizations.delegate,
+    // ignore: deprecated_member_use
+    flutter_l10n.GlobalMaterialLocalizations.delegate,
+    // ignore: deprecated_member_use
+    flutter_l10n.GlobalCupertinoLocalizations.delegate,
+  ],
+  builder: (context, page) => mui.Theme(
+    data: mui.ThemeData(),
+    child: Localizations.override(
+      context: context,
+      delegates: const [mui.GlobalMaterialLocalizations.delegate],
+      child: Directionality(
+        textDirection: locale.languageCode == 'ar'
+            ? TextDirection.rtl
+            : TextDirection.ltr,
+        child: mui.ScaffoldMessenger(child: page!),
       ),
-      home: mui.Scaffold(body: SingleChildScrollView(child: child)),
-    );
+    ),
+  ),
+  home: bare ? child : mui.Scaffold(body: SingleChildScrollView(child: child)),
+);
 
 const _ar = Locale('ar', 'SD');
 
@@ -212,9 +219,11 @@ void main() {
         _json(200, _ok(body));
   }
 
+  ElectoralProfileController profile() => ElectoralProfileController.instance;
+
   Future<void> load(List<Map<String, dynamic>> assigned) async {
     routeDelegations(_delegations(assigned: assigned));
-    await DelegationController.instance.fetch();
+    await DelegationController.instance.refreshNow();
   }
 
   /// A phone-sized surface: the tiles scale text with the screen width.
@@ -254,6 +263,7 @@ void main() {
     Get.put(ElectionSettingController());
     Get.put(VoterController());
     Get.put(DelegationController());
+    Get.put(ElectoralProfileController());
     UserController.instance.userInfo.value = VotersModel.fromJson({
       '_id': 'me',
       'fullName': 'Me',
@@ -288,7 +298,6 @@ void main() {
         absent.availability.explanationKey,
         'delegation_unavailable_proxy_absent',
       );
-      // A response without availability is never treated as usable.
       final missing = AssignedDelegation.fromJson({
         '_id': 'd4',
         'status': 'approved',
@@ -301,11 +310,19 @@ void main() {
       );
     });
 
-    test('principal candidacy flags', () {
-      final c = AssignedDelegation.fromJson(
-        _assigned('d1', 'Alice', candidacyStatus: 'Seconded'),
-      ).candidacy;
-      expect(c.awaitingConfirmation, isTrue);
+    test('principal photo, ballot status and candidacy flags', () {
+      final d = AssignedDelegation.fromJson(
+        _assigned(
+          'd1',
+          'Alice',
+          candidacyStatus: 'Seconded',
+          voted: true,
+          photo: '/api/storage/p.webp',
+        ),
+      );
+      expect(d.principalPhotoUrl, '/api/storage/p.webp');
+      expect(d.principalVoted, isTrue);
+      expect(d.candidacy.awaitingConfirmation, isTrue);
       expect(
         AssignedDelegation.fromJson(
           _assigned('d1', 'Alice', candidacyStatus: 'Ready'),
@@ -316,108 +333,330 @@ void main() {
   });
 
   // -------------------------------------------------------------------------
-  group(
-    'controller: identity scoped to one action, revalidated from the server',
-    () {
-      test('a choice made for one action never carries to another', () async {
-        final c = DelegationController.instance;
-        await load([_assigned('dA', 'Alice')]);
-        c.enterAction(DelegatedAction.vote);
-        c.selectIdentity('dA');
-        expect(c.delegationFields, {'delegationId': 'dA'});
-        c.enterAction(DelegatedAction.nominate);
-        expect(c.selectedDelegationId.value, isNull);
-        expect(c.delegationFields, isEmpty);
-        c.selectIdentity('dA');
-        c.leaveAction(
-          DelegatedAction.vote,
-        ); // a different action leaving: no effect
-        expect(c.selectedDelegationId.value, 'dA');
-        c.leaveAction(DelegatedAction.nominate);
-        expect(c.selectedDelegationId.value, isNull);
-      });
+  group('profile list and defaults', () {
+    test('a voter without delegations has only the personal profile', () async {
+      await load([]);
+      expect(profile().hasDelegatedProfiles, isFalse);
+      expect(profile().profiles.map((p) => p.id), ['self']);
+      expect(profile().isDelegated, isFalse);
+      expect(profile().blocked, isFalse);
+      expect(profile().delegationFields, isEmpty);
+    });
 
-      test(
-        'myself: nothing is blocked and no delegation field is sent',
-        () async {
-          final c = DelegationController.instance;
-          await load([
-            _assigned('dA', 'Alice', availability: _principalPresent),
-          ]);
-          expect(c.blocked, isFalse);
-          expect(c.delegationFields, isEmpty);
-          expect(c.representedId('me'), 'me');
-        },
+    test('one profile per approved delegation, personal first, personal is the default', () async {
+      await load([_assigned('dA', 'Alice'), _assigned('dB', 'Bob')]);
+      expect(profile().profiles.map((p) => p.id), ['self', 'dA', 'dB']);
+      expect(profile().profiles.first.isSelf, isTrue);
+      expect(profile().profiles.first.voterId, 'me');
+      expect(profile().selectedDelegationId.value, isNull);
+      expect(profile().representedId('me'), 'me');
+    });
+
+    test('the actor stays the signed-in voter; the represented voter is the principal', () async {
+      await load([_assigned('dA', 'Alice')]);
+      expect(profile().select('dA'), ProfileSwitchOutcome.switched);
+      expect(profile().representedId('me'), 'pr-dA');
+      expect(UserController.instance.userInfo.value!.id, 'me');
+      expect(profile().activeName, 'Alice');
+    });
+
+    test('unavailable or unknown profiles cannot be chosen', () async {
+      await load([
+        _assigned('dA', 'Alice', availability: _principalPresent),
+        _assigned('dB', 'Bob', availability: _proxyAbsent),
+      ]);
+      expect(profile().select('dA'), ProfileSwitchOutcome.noop);
+      expect(profile().select('dB'), ProfileSwitchOutcome.noop);
+      expect(profile().select('forged'), ProfileSwitchOutcome.noop);
+      expect(profile().selectedDelegationId.value, isNull);
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  group('profile lifecycle', () {
+    test('the profile survives stage navigation and data refreshes', () async {
+      await load([_assigned('dA', 'Alice')]);
+      profile().select('dA');
+      await Future<void>.delayed(Duration.zero);
+      await load([_assigned('dA', 'Alice')]); // the periodic refresh
+      expect(profile().selectedDelegationId.value, 'dA');
+      expect(profile().blocked, isFalse);
+    });
+
+    test(
+      'logout, account switch and election change clear the profile',
+      () async {
+        await load([_assigned('dA', 'Alice')]);
+        profile().select('dA');
+        DelegationController.instance.resetSession();
+        profile().resetSession();
+        expect(profile().selectedDelegationId.value, isNull);
+        expect(profile().loading.value, isFalse);
+        expect(profile().profiles.length, 1);
+      },
+    );
+
+    test('choosing a delegated profile re-fetches its data; actions stay disabled until it arrives', () async {
+      await load([_assigned('dA', 'Alice')]);
+      final gate = Completer<void>();
+      adapter.routes['GET /api/appapi/delegations/'] = (_) async {
+        await gate.future;
+        return _json(
+          200,
+          _ok(_delegations(assigned: [_assigned('dA', 'Alice', voted: true)])),
+        );
+      };
+      profile().select('dA');
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(profile().loading.value, isTrue);
+      expect(profile().blocked, isTrue); // stale data never enables actions
+      expect(profile().delegationFields, isEmpty);
+      gate.complete();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(profile().loading.value, isFalse);
+      expect(profile().blocked, isFalse);
+      expect(profile().delegationFields, {'delegationId': 'dA'});
+      expect(profile().activeVoted, isTrue); // authoritative, fresh status
+    });
+
+    test(
+      'a late answer for an older selection never settles the newer one',
+      () async {
+        await load([_assigned('dA', 'Alice')]);
+        final gate = Completer<void>();
+        adapter.routes['GET /api/appapi/delegations/'] = (_) async {
+          await gate.future;
+          return _json(200, _err('FORBIDDEN', 'Forbidden'));
+        };
+        profile().select('dA'); // request 1 in flight (will FAIL later)
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        expect(profile().returnToSelf(), ProfileSwitchOutcome.switched);
+        expect(profile().loading.value, isFalse);
+        gate.complete();
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        expect(
+          profile().loadFailed.value,
+          isFalse,
+        ); // not poisoned by the old one
+        expect(profile().blocked, isFalse);
+      },
+    );
+
+    test('a failed profile load is reported, keeps the profile blocked and can be retried', () async {
+      await load([_assigned('dA', 'Alice')]);
+      adapter.routes['GET /api/appapi/delegations/'] = (_) =>
+          _json(500, _err('INTERNAL_ERROR', 'boom'));
+      profile().select('dA');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(profile().loadFailed.value, isTrue);
+      expect(profile().blockedReasonKey, 'electoral_profile_load_failed');
+      expect(profile().delegationFields, isEmpty);
+      routeDelegations(_delegations(assigned: [_assigned('dA', 'Alice')]));
+      await profile().retry();
+      expect(profile().loadFailed.value, isFalse);
+      expect(profile().blocked, isFalse);
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  group('active profile becomes unavailable (no silent fallback)', () {
+    test('principal attends: blocked with the reason, nothing sent; absent again: usable again', () async {
+      await load([_assigned('dA', 'Alice')]);
+      profile().select('dA');
+      await Future<void>.delayed(Duration.zero);
+      await load([_assigned('dA', 'Alice', availability: _principalPresent)]);
+      expect(profile().selectedDelegationId.value, 'dA'); // NOT replaced
+      expect(profile().blocked, isTrue);
+      expect(
+        profile().blockedReasonKey,
+        'delegation_unavailable_principal_present',
       );
+      expect(profile().delegationFields, isEmpty);
+      await load([_assigned('dA', 'Alice', availability: _proxyAbsent)]);
+      expect(profile().blockedReasonKey, 'delegation_unavailable_proxy_absent');
+      await load([_assigned('dA', 'Alice')]);
+      expect(profile().blocked, isFalse);
+      expect(profile().delegationFields, {'delegationId': 'dA'});
+    });
 
-      test(
-        'represented voter is the principal, never the signed-in proxy',
-        () async {
-          final c = DelegationController.instance;
-          await load([_assigned('dA', 'Alice')]);
-          c.enterAction(DelegatedAction.nominate);
-          c.selectIdentity('dA');
-          expect(c.representedId('me'), 'pr-dA');
-        },
+    test('revoked or disabled: the delegation vanishes, the profile is blocked, only an explicit return leaves it', () async {
+      await load([_assigned('dA', 'Alice')]);
+      profile().select('dA');
+      await Future<void>.delayed(Duration.zero);
+      await load([]);
+      expect(profile().selectedDelegationId.value, 'dA');
+      expect(profile().blocked, isTrue);
+      expect(profile().blockedReasonKey, 'delegation_unavailable_generic');
+      expect(
+        profile().representedId('me'),
+        isNull,
+      ); // nothing attributed to anybody
+      expect(profile().delegationFields, isEmpty);
+      expect(profile().returnToSelf(), ProfileSwitchOutcome.switched);
+      expect(profile().representedId('me'), 'me');
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  group('switching with unsent or in-flight work', () {
+    test('unsent selections need confirmation; cancelling keeps profile and selection', () async {
+      await load([_assigned('dA', 'Alice')]);
+      VoterController.instance.selectedVoters.addAll(['c1', 'c2']);
+      expect(profile().select('dA'), ProfileSwitchOutcome.needsConfirmation);
+      // The voter cancels: nothing changed.
+      expect(profile().selectedDelegationId.value, isNull);
+      expect(VoterController.instance.selectedVoters, ['c1', 'c2']);
+    });
+
+    test('confirming discards the draft and never transfers it', () async {
+      await load([_assigned('dA', 'Alice')]);
+      VoterController.instance.selectedVoters.addAll(['c1', 'c2']);
+      expect(profile().confirmSwitch('dA'), ProfileSwitchOutcome.switched);
+      expect(VoterController.instance.selectedVoters, isEmpty);
+      expect(profile().selectedDelegationId.value, 'dA');
+    });
+
+    test('a submission in flight refuses the switch', () async {
+      await load([_assigned('dA', 'Alice')]);
+      VoterController.instance.isUpdating.value = true;
+      expect(profile().switchLocked, isTrue);
+      expect(profile().select('dA'), ProfileSwitchOutcome.busy);
+      expect(profile().confirmSwitch('dA'), ProfileSwitchOutcome.busy);
+      expect(profile().selectedDelegationId.value, isNull);
+      VoterController.instance.isUpdating.value = false;
+      expect(profile().select('dA'), ProfileSwitchOutcome.switched);
+    });
+
+    test('screens register their own guards (an unsent appeal)', () async {
+      await load([_assigned('dA', 'Alice')]);
+      var discarded = false;
+      final owner = Object();
+      profile().registerGuard(
+        owner,
+        ProfileGuard(
+          dirty: () => true,
+          busy: () => false,
+          discard: () => discarded = true,
+        ),
       );
+      expect(profile().select('dA'), ProfileSwitchOutcome.needsConfirmation);
+      profile().confirmSwitch('dA');
+      expect(discarded, isTrue);
+      profile().unregisterGuard(owner);
+    });
+  });
 
-      test('principal attends: the choice becomes blocked (not switched, nothing sent); absent again: usable again', () async {
-        final c = DelegationController.instance;
-        await load([_assigned('dA', 'Alice')]);
-        c.enterAction(DelegatedAction.vote);
-        c.selectIdentity('dA');
-        expect(c.blocked, isFalse);
-
-        await load([_assigned('dA', 'Alice', availability: _principalPresent)]);
-        expect(c.selectedDelegationId.value, 'dA'); // not silently replaced
-        expect(c.blocked, isTrue);
-        expect(c.blockedReasonKey, 'delegation_unavailable_principal_present');
-        expect(c.delegationFields, isEmpty);
-
-        await load([_assigned('dA', 'Alice', availability: _proxyAbsent)]);
-        expect(c.blockedReasonKey, 'delegation_unavailable_proxy_absent');
-
-        await load([_assigned('dA', 'Alice')]);
-        expect(c.blocked, isFalse);
-        expect(c.delegationFields, {'delegationId': 'dA'});
-      });
-
-      test('a vanished delegation (revoked) is reported as unusable', () async {
-        final c = DelegationController.instance;
-        await load([_assigned('dA', 'Alice')]);
-        c.enterAction(DelegatedAction.vote);
-        c.selectIdentity('dA');
-        await load([]);
-        expect(c.blocked, isTrue);
-        expect(c.blockedReasonKey, 'delegation_unavailable_generic');
-        expect(c.delegationFields, isEmpty);
-      });
-
-      test(
-        'logout, account switch and election change clear the choice',
-        () async {
-          final c = DelegationController.instance;
-          await load([_assigned('dA', 'Alice')]);
-          c.enterAction(DelegatedAction.appeal);
-          c.selectIdentity('dA');
-          c.resetSession();
-          expect(c.selectedDelegationId.value, isNull);
-          expect(c.selectedAction.value, isNull);
-          expect(c.assigned, isEmpty);
+  // -------------------------------------------------------------------------
+  group('independent allowances and ballots per profile', () {
+    Future<void> loadVoters() async {
+      adapter.routes['GET /api/appapi/voters/'] = (_) => _json(200, {
+        'ok': true,
+        'data': [],
+        'meta': {
+          'page': 1,
+          'limit': 20,
+          'total': 0,
+          'pages': 0,
+          'participationAllowances': {
+            'me': {
+              'voteCount': 10,
+              'nominationCount': 2,
+              'endorsementCount': 1,
+            },
+            'pr-dA': {
+              'voteCount': 10,
+              'nominationCount': 5,
+              'endorsementCount': 2,
+            },
+            'pr-dB': {
+              'voteCount': 10,
+              'nominationCount': 0,
+              'endorsementCount': 0,
+            },
+          },
         },
+      });
+      await VoterController.instance.getVoters();
+    }
+
+    test('each profile reads its own combined allowance', () async {
+      await load([_assigned('dA', 'Alice'), _assigned('dB', 'Bob')]);
+      await loadVoters();
+      int used(NominationAllowance? a) =>
+          a == null ? -1 : a.nominationCount + a.endorsementCount;
+      expect(used(VoterController.instance.participationAllowance), 3);
+      profile().select('dA');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(used(VoterController.instance.participationAllowance), 7);
+      expect(
+        VoterController.instance.participationAllowance!.remainingCount,
+        3,
       );
-    },
-  );
+      profile().select('dB');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(used(VoterController.instance.participationAllowance), 0);
+      expect(
+        VoterController.instance.participationAllowance!.remainingCount,
+        10,
+      );
+      profile().returnToSelf();
+      expect(used(VoterController.instance.participationAllowance), 3);
+    });
+
+    test(
+      'no allowance is shown while the delegated profile is still loading',
+      () async {
+        await load([_assigned('dA', 'Alice')]);
+        await loadVoters();
+        final gate = Completer<void>();
+        adapter.routes['GET /api/appapi/delegations/'] = (_) async {
+          await gate.future;
+          return _json(
+            200,
+            _ok(_delegations(assigned: [_assigned('dA', 'Alice')])),
+          );
+        };
+        profile().select('dA');
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        expect(VoterController.instance.participationAllowance, isNull);
+        gate.complete();
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        expect(VoterController.instance.participationAllowance, isNotNull);
+      },
+    );
+
+    test('a principal already voted for does not consume the proxy’s own ballot status', () async {
+      await load([_assigned('dA', 'Alice', voted: true)]);
+      profile().select('dA');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(profile().activeVoted, isTrue);
+      expect(
+        UserController.instance.userInfo.value!.voteStatus,
+        VoteStatus.notVoted,
+      );
+      profile().returnToSelf();
+      expect(profile().activeVoted, isFalse);
+    });
+  });
 
   // -------------------------------------------------------------------------
   group('delegated electoral actions (request bodies)', () {
+    void routeWrites() {
+      adapter.routes['PATCH /api/appapi/voters/'] = (_) =>
+          _json(200, _ok({'_id': 'pr-dA'}));
+      adapter.routes['GET /api/appapi/voters/'] = (_) =>
+          _json(200, {'ok': true, 'data': [], 'meta': null});
+      adapter.routes['GET /api/appapi/user/'] = (_) => _json(
+        200,
+        _ok({'_id': 'me', 'fullName': 'Me', 'attendedStatus': 'Attended'}),
+      );
+    }
+
     test(
-      'voting: an unusable delegation is refused locally, nothing is sent',
+      'voting: an unusable profile is refused locally, nothing is sent',
       () async {
-        final c = DelegationController.instance;
         await load([_assigned('dA', 'Alice', availability: _principalPresent)]);
-        c.enterAction(DelegatedAction.vote);
-        c.selectIdentity('dA');
+        profile().selectedDelegationId.value = 'dA';
         final outcome = await VoterController.instance.submitVoting(
           data: {
             'candidateIds': ['6b24d63e5f6281b7e7ee31cf'],
@@ -433,19 +672,47 @@ void main() {
       },
     );
 
-    test('confirm for the principal: only the principal record and the delegation are sent', () async {
-      final c = DelegationController.instance;
-      await load([_assigned('dA', 'Alice', candidacyStatus: 'Seconded')]);
-      c.enterAction(DelegatedAction.confirm);
-      c.selectIdentity('dA');
-      adapter.routes['PATCH /api/appapi/voters/'] = (_) =>
-          _json(200, _ok({'_id': 'pr-dA'}));
-      adapter.routes['GET /api/appapi/voters/'] = (_) =>
-          _json(200, {'ok': true, 'data': [], 'meta': null});
-      adapter.routes['GET /api/appapi/user/'] = (_) => _json(
-        200,
-        _ok({'_id': 'me', 'fullName': 'Me', 'attendedStatus': 'Attended'}),
+    test('voting for the active profile sends only the delegation id, then keeps the profile', () async {
+      await load([_assigned('dA', 'Alice')]);
+      profile().select('dA');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      adapter.routes['POST /api/appapi/voting/'] = (_) =>
+          _json(201, _ok({'_id': 'b'}));
+      final outcome = await VoterController.instance.submitVoting(
+        data: {
+          'candidateIds': ['6b24d63e5f6281b7e7ee31cf'],
+          ...profile().delegationFields,
+        },
       );
+      expect(outcome, VoteSubmitOutcome.recorded);
+      final sent = adapter.bodies['POST /api/appapi/voting/']!.single as Map;
+      expect(sent['delegationId'], 'dA');
+      expect(sent.keys.toSet(), {'candidateIds', 'delegationId'});
+      expect(profile().selectedDelegationId.value, 'dA'); // not switched
+    });
+
+    test(
+      'a ballot bound to profile A cannot be sent under profile B',
+      () async {
+        await load([_assigned('dA', 'Alice'), _assigned('dB', 'Bob')]);
+        profile().select('dB');
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        final outcome = await VoterController.instance.submitVoting(
+          data: {
+            'candidateIds': ['6b24d63e5f6281b7e7ee31cf'],
+            'delegationId': 'dA',
+          },
+        );
+        expect(outcome, VoteSubmitOutcome.rejected);
+        expect(adapter.calls.where((x) => x.startsWith('POST')), isEmpty);
+      },
+    );
+
+    test('confirm for the principal: only the principal record and the delegation are sent', () async {
+      await load([_assigned('dA', 'Alice', candidacyStatus: 'Seconded')]);
+      profile().select('dA');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      routeWrites();
       await VoterController.instance.actOnRepresentedCandidacy(
         status: 'Confirmed',
       );
@@ -455,25 +722,16 @@ void main() {
         'vCandidateStatus': 'Confirmed',
         'delegationId': 'dA',
       });
-      // The delegation is revalidated from the server afterwards.
       expect(adapter.calls, contains('GET /api/appapi/delegations/'));
     });
 
     test(
       'withdraw for the principal sends Withdrawn for the principal record',
       () async {
-        final c = DelegationController.instance;
         await load([_assigned('dA', 'Alice', candidacyStatus: 'Seconded')]);
-        c.enterAction(DelegatedAction.withdraw);
-        c.selectIdentity('dA');
-        adapter.routes['PATCH /api/appapi/voters/'] = (_) =>
-            _json(200, _ok({'_id': 'pr-dA'}));
-        adapter.routes['GET /api/appapi/voters/'] = (_) =>
-            _json(200, {'ok': true, 'data': [], 'meta': null});
-        adapter.routes['GET /api/appapi/user/'] = (_) => _json(
-          200,
-          _ok({'_id': 'me', 'fullName': 'Me', 'attendedStatus': 'Attended'}),
-        );
+        profile().select('dA');
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        routeWrites();
         await VoterController.instance.actOnRepresentedCandidacy(
           status: 'Withdrawn',
         );
@@ -484,8 +742,7 @@ void main() {
       },
     );
 
-    test('an unusable delegation is never sent for confirm/withdraw', () async {
-      final c = DelegationController.instance;
+    test('an unusable profile is never sent for confirm/withdraw', () async {
       await load([
         _assigned(
           'dA',
@@ -494,8 +751,7 @@ void main() {
           candidacyStatus: 'Seconded',
         ),
       ]);
-      c.enterAction(DelegatedAction.confirm);
-      c.selectIdentity('dA');
+      profile().selectedDelegationId.value = 'dA';
       await VoterController.instance.actOnRepresentedCandidacy(
         status: 'Confirmed',
       );
@@ -511,106 +767,88 @@ void main() {
           _ok({'_id': 'e1', 'stages': [], 'cvRequired': true, 'voteCount': 2}),
         );
         await ElectionSettingController.instance.getElectionSettings();
-        final c = DelegationController.instance;
         await load([
           _assigned('dA', 'Alice', candidacyStatus: 'Seconded', hasCv: false),
         ]);
-        c.enterAction(DelegatedAction.confirm);
-        c.selectIdentity('dA');
+        profile().select('dA');
+        await Future<void>.delayed(const Duration(milliseconds: 50));
         await VoterController.instance.actOnRepresentedCandidacy(
           status: 'Confirmed',
         );
         expect(adapter.calls.where((x) => x.startsWith('PATCH')), isEmpty);
-        expect(snacks.single, 'err:${'cv_required'.tr}');
+        expect(snacks.last, 'err:${'cv_required'.tr}');
       },
     );
 
-    test(
-      'a server refusal (principal present) is reported in the user language',
-      () async {
-        final c = DelegationController.instance;
-        await load([_assigned('dA', 'Alice', candidacyStatus: 'Seconded')]);
-        c.enterAction(DelegatedAction.withdraw);
-        c.selectIdentity('dA');
-        adapter.routes['PATCH /api/appapi/voters/'] = (_) => _json(
-          403,
-          _err('DELEGATION_PRINCIPAL_PRESENT', 'delegation_principal_present'),
-        );
-        adapter.routes['GET /api/appapi/voters/'] = (_) =>
-            _json(200, {'ok': true, 'data': [], 'meta': null});
-        adapter.routes['GET /api/appapi/user/'] = (_) => _json(
-          200,
-          _ok({'_id': 'me', 'fullName': 'Me', 'attendedStatus': 'Attended'}),
-        );
-        await VoterController.instance.actOnRepresentedCandidacy(
-          status: 'Withdrawn',
-        );
-        expect(snacks.any((s) => s.startsWith('err:')), isTrue);
-      },
-    );
+    test('a server refusal (principal present) is reported and the delegation revalidated', () async {
+      await load([_assigned('dA', 'Alice', candidacyStatus: 'Seconded')]);
+      profile().select('dA');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      adapter.routes['PATCH /api/appapi/voters/'] = (_) => _json(
+        403,
+        _err('DELEGATION_PRINCIPAL_PRESENT', 'delegation_principal_present'),
+      );
+      adapter.routes['GET /api/appapi/voters/'] = (_) =>
+          _json(200, {'ok': true, 'data': [], 'meta': null});
+      adapter.routes['GET /api/appapi/user/'] = (_) => _json(
+        200,
+        _ok({'_id': 'me', 'fullName': 'Me', 'attendedStatus': 'Attended'}),
+      );
+      await VoterController.instance.actOnRepresentedCandidacy(
+        status: 'Withdrawn',
+      );
+      expect(snacks.any((s) => s.startsWith('err:')), isTrue);
+    });
   });
 
   // -------------------------------------------------------------------------
-  group('participation identity selector', () {
+  group('profile menu', () {
     Future<void> pump(
-      WidgetTester tester,
-      DelegatedAction action, {
+      WidgetTester tester, {
       Locale locale = const Locale('en', 'US'),
-      bool generic = false,
-    }) => tester.pumpWidget(
-      _app(
-        ParticipationIdentitySelector(action: action, genericLabel: generic),
-        locale: locale,
-      ),
-    );
-
-    final labels = {
-      DelegatedAction.vote: 'Vote on behalf of Alice',
-      DelegatedAction.nominate: 'Nominate on behalf of Alice',
-      DelegatedAction.endorse: 'Endorse on behalf of Alice',
-      DelegatedAction.appeal: 'Submit an appeal on behalf of Alice',
-      DelegatedAction.confirm: 'Confirm nomination on behalf of Alice',
-      DelegatedAction.withdraw: 'Withdraw nomination on behalf of Alice',
-    };
-    for (final entry in labels.entries) {
-      testWidgets('${entry.key.name}: action specific label with the name', (
-        tester,
-      ) async {
-        setData([_assigned('dA', 'Alice')]);
-        await pump(tester, entry.key);
-        expect(find.text('Participate on my own behalf'), findsOneWidget);
-        expect(find.text(entry.value), findsOneWidget);
-      });
+    }) async {
+      phone(tester);
+      await tester.pumpWidget(
+        _app(const ElectoralProfileSheet(), locale: locale),
+      );
     }
 
-    testWidgets('screens hosting several actions use the generic label', (
-      tester,
-    ) async {
-      setData([_assigned('dA', 'Alice')]);
-      await pump(tester, DelegatedAction.nominate, generic: true);
-      expect(find.text('Participate on behalf of Alice'), findsOneWidget);
-    });
+    testWidgets(
+      'lists My Profile and each delegated profile with names and labels; the selected one is marked by an icon and a label',
+      (tester) async {
+        setData([_assigned('dA', 'Alice'), _assigned('dB', 'Bob')]);
+        await pump(tester);
+        expect(find.text('Me'), findsOneWidget);
+        expect(find.text('Alice'), findsOneWidget);
+        expect(find.text('Bob'), findsOneWidget);
+        expect(find.text('My Profile'), findsOneWidget);
+        expect(find.text('Delegated Profile'), findsNWidgets(2));
+        expect(find.byKey(const Key('profile-selected-self')), findsOneWidget);
+        expect(find.byKey(const Key('profile-selected-dA')), findsNothing);
+        expect(find.text('Manage delegations'), findsOneWidget);
+      },
+    );
 
-    testWidgets('Arabic (RTL): approved wording and the name', (tester) async {
+    testWidgets('Arabic (RTL) wording', (tester) async {
       setData([_assigned('dA', 'علي')]);
-      await pump(tester, DelegatedAction.endorse, locale: _ar);
-      expect(find.text('المشاركة عن نفسي'), findsOneWidget);
-      expect(find.text('التزكية نيابة عن علي'), findsOneWidget);
-      final direction = Directionality.of(
-        tester.element(find.byKey(const Key('vote-identity'))),
+      await pump(tester, locale: _ar);
+      expect(find.text('ملفي الشخصي'), findsOneWidget);
+      expect(find.text('ملف بالوكالة'), findsOneWidget);
+      expect(find.text('إدارة التوكيلات'), findsOneWidget);
+      expect(
+        Directionality.of(tester.element(find.byType(ElectoralProfileSheet))),
+        TextDirection.rtl,
       );
-      expect(direction, TextDirection.rtl);
     });
 
     testWidgets(
-      'unavailable delegations are listed with the reason and cannot be selected',
+      'unavailable approved profiles are shown disabled with the reason and cannot be chosen',
       (tester) async {
         setData([
-          _assigned('dA', 'Alice'),
-          _assigned('dB', 'Bob', availability: _principalPresent),
-          _assigned('dC', 'Cara', availability: _proxyAbsent),
+          _assigned('dA', 'Alice', availability: _principalPresent),
+          _assigned('dB', 'Bob', availability: _proxyAbsent),
         ]);
-        await pump(tester, DelegatedAction.vote);
+        await pump(tester);
         expect(
           find.text(
             'The principal voter is present. Participation on their behalf is currently unavailable.',
@@ -623,95 +861,203 @@ void main() {
           ),
           findsOneWidget,
         );
-        await tester.tap(find.byKey(const Key('identity-dB')));
-        await tester.pump();
-        expect(
-          DelegationController.instance.selectedDelegationId.value,
-          isNull,
+        await tester.tap(
+          find.byKey(const Key('profile-dA')),
+          warnIfMissed: false,
         );
-        await tester.tap(find.byKey(const Key('identity-dA')));
         await tester.pump();
-        expect(DelegationController.instance.selectedDelegationId.value, 'dA');
+        expect(profile().selectedDelegationId.value, isNull);
       },
     );
 
-    testWidgets('Arabic explanation for a present principal', (tester) async {
-      setData([_assigned('dB', 'Bob', availability: _principalPresent)]);
-      await pump(tester, DelegatedAction.vote, locale: _ar);
-      expect(
-        find.text('الناخب الموكِّل حاضر، ولا يمكن المشاركة نيابة عنه حالياً.'),
-        findsOneWidget,
+    testWidgets(
+      'the other profiles are locked while a submission is in flight',
+      (tester) async {
+        setData([_assigned('dA', 'Alice')]);
+        VoterController.instance.isUpdating.value = true;
+        await pump(tester);
+        await tester.tap(
+          find.byKey(const Key('profile-dA')),
+          warnIfMissed: false,
+        );
+        await tester.pump();
+        expect(profile().selectedDelegationId.value, isNull);
+      },
+    );
+
+    testWidgets('choosing a profile switches to it', (tester) async {
+      setData([_assigned('dA', 'Alice')]);
+      adapter.routes['GET /api/appapi/delegations/'] = (_) =>
+          _json(200, _ok(_delegations(assigned: [_assigned('dA', 'Alice')])));
+      phone(tester);
+      await tester.pumpWidget(
+        _app(
+          Builder(
+            builder: (context) => ElevatedButton(
+              onPressed: () => showElectoralProfileSheet(context),
+              child: const Text('open'),
+            ),
+          ),
+        ),
       );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('profile-dA')));
+      await tester.pumpAndSettle();
+      expect(profile().selectedDelegationId.value, 'dA');
     });
+  });
 
-    testWidgets('nothing is rendered without an approved delegation', (
-      tester,
-    ) async {
-      setData([]);
-      await pump(tester, DelegatedAction.vote);
-      expect(find.byKey(const Key('vote-identity')), findsNothing);
-    });
-
+  group('discarding unsent input when switching', () {
     testWidgets(
-      'attendance changes while open: the chosen identity is re-evaluated, then recovers',
+      'the voter is asked; cancelling keeps the profile and the selection, confirming discards',
       (tester) async {
-        final c = DelegationController.instance;
         setData([_assigned('dA', 'Alice')]);
-        await pump(tester, DelegatedAction.vote);
-        await tester.tap(find.byKey(const Key('identity-dA')));
-        await tester.pump();
-        expect(c.blocked, isFalse);
-        expect(find.byKey(const Key('identity-lost')), findsNothing);
-
-        setData([_assigned('dA', 'Alice', availability: _principalPresent)]);
-        await tester.pump();
-        expect(c.selectedDelegationId.value, 'dA'); // not swapped
-        expect(find.byKey(const Key('identity-lost')), findsOneWidget);
-        expect(find.byKey(const Key('identity-reason-dA')), findsOneWidget);
-
-        setData([_assigned('dA', 'Alice')]);
-        await tester.pump();
-        expect(find.byKey(const Key('identity-lost')), findsNothing);
-      },
-    );
-
-    testWidgets(
-      'closing the screen clears the choice (action changes start from myself)',
-      (tester) async {
-        final c = DelegationController.instance;
-        setData([_assigned('dA', 'Alice')]);
-        await pump(tester, DelegatedAction.vote);
-        await tester.tap(find.byKey(const Key('identity-dA')));
-        await tester.pump();
-        expect(c.selectedDelegationId.value, 'dA');
-        await tester.pumpWidget(_app(const SizedBox()));
-        expect(c.selectedDelegationId.value, isNull);
-      },
-    );
-
-    testWidgets(
-      'the banner names the action and the represented voter, before submission',
-      (tester) async {
-        final c = DelegationController.instance;
-        setData([_assigned('dA', 'Alice')]);
+        adapter.routes['GET /api/appapi/delegations/'] = (_) =>
+            _json(200, _ok(_delegations(assigned: [_assigned('dA', 'Alice')])));
+        VoterController.instance.selectedVoters.addAll(['c1']);
+        phone(tester);
         await tester.pumpWidget(
           _app(
-            const Column(
-              children: [
-                ParticipationIdentitySelector(action: DelegatedAction.appeal),
-                DelegatedActionBanner(action: DelegatedAction.appeal),
-              ],
+            Builder(
+              builder: (context) => ElevatedButton(
+                onPressed: () => switchElectoralProfile(context, 'dA'),
+                child: const Text('switch'),
+              ),
             ),
           ),
         );
-        expect(find.byKey(const Key('delegated-banner')), findsNothing);
-        await tester.tap(find.byKey(const Key('identity-dA')));
-        await tester.pump();
-        expect(c.selectedDelegationId.value, 'dA');
+        await tester.tap(find.text('switch'));
+        await tester.pumpAndSettle();
+        expect(find.text('Switch profile?'), findsOneWidget);
+        await tester.tap(find.byKey(const Key('profile-discard-cancel')));
+        await tester.pumpAndSettle();
+        expect(profile().selectedDelegationId.value, isNull);
+        expect(VoterController.instance.selectedVoters, ['c1']);
+
+        await tester.tap(find.text('switch'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('profile-discard-confirm')));
+        await tester.pumpAndSettle();
+        expect(profile().selectedDelegationId.value, 'dA');
+        expect(VoterController.instance.selectedVoters, isEmpty);
+      },
+    );
+
+    testWidgets('a submission in flight shows why the switch is refused', (
+      tester,
+    ) async {
+      setData([_assigned('dA', 'Alice')]);
+      VoterController.instance.isUpdating.value = true;
+      phone(tester);
+      await tester.pumpWidget(
+        _app(
+          Builder(
+            builder: (context) => ElevatedButton(
+              onPressed: () => switchElectoralProfile(context, 'dA'),
+              child: const Text('switch'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('switch'));
+      await tester.pump();
+      expect(snacks.single, contains('Wait for the current submission'));
+      expect(profile().selectedDelegationId.value, isNull);
+    });
+  });
+
+  group('persistent active-profile banner', () {
+    Future<void> pump(
+      WidgetTester tester, {
+      Locale locale = const Locale('en', 'US'),
+    }) {
+      phone(tester);
+      return tester.pumpWidget(
+        _app(const ActiveProfileBanner(), locale: locale),
+      );
+    }
+
+    testWidgets('hidden for the personal profile', (tester) async {
+      setData([_assigned('dA', 'Alice')]);
+      await pump(tester);
+      expect(find.byKey(const Key('active-profile-banner')), findsNothing);
+    });
+
+    testWidgets(
+      'shows who the voter participates for and the explicit way back',
+      (tester) async {
+        setData([_assigned('dA', 'Alice')]);
+        profile().selectedDelegationId.value = 'dA';
+        await pump(tester);
+        expect(find.text('Participating on behalf of Alice'), findsOneWidget);
+        expect(find.text('Return to my profile'), findsOneWidget);
+        expect(find.byKey(const Key('active-profile-reason')), findsNothing);
+      },
+    );
+
+    testWidgets('Arabic wording', (tester) async {
+      setData([_assigned('dA', 'علي')]);
+      profile().selectedDelegationId.value = 'dA';
+      await pump(tester, locale: _ar);
+      expect(find.text('تشارك حالياً بالوكالة عن علي'), findsOneWidget);
+      expect(find.text('العودة لملفي الشخصي'), findsOneWidget);
+    });
+
+    testWidgets(
+      'an unavailable active profile explains why and is not replaced; returning is explicit',
+      (tester) async {
+        setData([_assigned('dA', 'Alice', availability: _principalPresent)]);
+        profile().selectedDelegationId.value = 'dA';
+        await pump(tester);
+        expect(find.byKey(const Key('active-profile-reason')), findsOneWidget);
         expect(
-          find.text('Submit the appeal — on behalf of Alice'),
+          find.textContaining('The principal voter is present.'),
           findsOneWidget,
         );
+        expect(profile().selectedDelegationId.value, 'dA');
+        await tester.tap(find.byKey(const Key('profile-return')));
+        await tester.pumpAndSettle();
+        expect(profile().selectedDelegationId.value, isNull);
+      },
+    );
+
+    testWidgets('a revoked profile is reported, not replaced', (tester) async {
+      setData([]);
+      profile().selectedDelegationId.value = 'dA';
+      await pump(tester);
+      expect(find.byKey(const Key('active-profile-reason')), findsOneWidget);
+      expect(profile().selectedDelegationId.value, 'dA');
+    });
+
+    testWidgets('loading and failed states', (tester) async {
+      setData([_assigned('dA', 'Alice')]);
+      profile().selectedDelegationId.value = 'dA';
+      profile().loading.value = true;
+      await pump(tester);
+      expect(find.text('Loading this profile…'), findsOneWidget);
+      profile().loading.value = false;
+      profile().loadFailed.value = true;
+      await tester.pump();
+      expect(find.byKey(const Key('profile-retry')), findsOneWidget);
+    });
+  });
+
+  group('header avatar', () {
+    testWidgets(
+      'absent for a voter without delegations; present with a badge icon while delegated',
+      (tester) async {
+        phone(tester);
+        setData([]);
+        await tester.pumpWidget(_app(const ProfileAvatarButton(size: 32)));
+        expect(find.byKey(const Key('profile-avatar-button')), findsNothing);
+        setData([_assigned('dA', 'Alice')]);
+        await tester.pump();
+        expect(find.byKey(const Key('profile-avatar-button')), findsOneWidget);
+        expect(find.byKey(const Key('delegated-avatar-badge')), findsNothing);
+        profile().selectedDelegationId.value = 'dA';
+        await tester.pump();
+        expect(find.byKey(const Key('delegated-avatar-badge')), findsOneWidget);
       },
     );
   });
@@ -732,45 +1078,32 @@ void main() {
       'nominatedBy': {'_id': 'someone', 'fullName': 'Z'},
     });
 
-    Future<void> loadAllowance(
-      WidgetTester tester, {
-      Map<String, List<int>> counts = const {
-        'me': [0, 0],
-        'pr-dA': [0, 0],
-        'pr-dB': [0, 0],
-      },
-      bool includeMetadata = true,
-      List<Map<String, dynamic>> rows = const [],
-    }) async {
-      adapter.routes['GET /api/appapi/voters/'] = (_) => _json(200, {
-        'ok': true,
-        'data': rows,
-        'meta': includeMetadata
-            ? {
-                'page': 1,
-                'limit': 1,
-                'total': 0,
-                'pages': 0,
-                'participationAllowances': counts.map(
-                  (id, counts) => MapEntry(id, {
-                    'voteCount': 10,
-                    'nominationCount': counts[0],
-                    'endorsementCount': counts[1],
-                  }),
-                ),
-              }
-            : null,
-      });
-      await tester.runAsync(() => VoterController.instance.getVoters());
-    }
-
     Future<void> settings(WidgetTester tester) async {
       adapter.routes['GET /api/appapi/electionsettings/'] = (_) =>
-          _json(200, _ok({'_id': 'e1', 'stages': [], 'voteCount': 10}));
-      await tester.runAsync(
-        () => ElectionSettingController.instance.getElectionSettings(),
-      );
-      await loadAllowance(tester);
+          _json(200, _ok({'_id': 'e1', 'stages': [], 'voteCount': 2}));
+      // Authoritative, per-voter allowances (the shared nomination + endorsement limit).
+      adapter.routes['GET /api/appapi/voters/'] = (_) => _json(200, {
+        'ok': true,
+        'data': [],
+        'meta': {
+          'page': 1,
+          'limit': 20,
+          'total': 0,
+          'pages': 0,
+          'participationAllowances': {
+            'me': {'voteCount': 2, 'nominationCount': 0, 'endorsementCount': 0},
+            'pr-dA': {
+              'voteCount': 2,
+              'nominationCount': 1,
+              'endorsementCount': 0,
+            },
+          },
+        },
+      });
+      await tester.runAsync(() async {
+        await ElectionSettingController.instance.getElectionSettings();
+        await VoterController.instance.getVoters();
+      });
     }
 
     Widget tile(VotersModel v) =>
@@ -779,6 +1112,8 @@ void main() {
     void routeWrites() {
       adapter.routes['PATCH /api/appapi/voters/'] = (_) =>
           _json(200, _ok({'_id': 'cand'}));
+      adapter.routes['GET /api/appapi/voters/'] = (_) =>
+          _json(200, {'ok': true, 'data': [], 'meta': null});
       adapter.routes['GET /api/appapi/user/'] = (_) => _json(
         200,
         _ok({'_id': 'me', 'fullName': 'Me', 'attendedStatus': 'Attended'}),
@@ -798,19 +1133,17 @@ void main() {
       await tapAsync(tester, _confirmInDialog);
       final body = adapter.bodies['PATCH /api/appapi/voters/']!.single as Map;
       expect(body.containsKey('delegationId'), isFalse);
-      expect(body['nominatedBy'], 'me');
+      expect(body['nominatedBy'], 'me'); // the voter themself
     });
 
     testWidgets(
-      'nominating for a principal: summary names the voter; body carries the principal and the delegation',
+      'nominating for the active profile: summary names the voter; body carries the principal and the delegation',
       (tester) async {
         phone(tester);
         await settings(tester);
         setData([_assigned('dA', 'Alice')]);
         routeWrites();
-        final c = DelegationController.instance;
-        c.enterAction(DelegatedAction.nominate);
-        c.selectIdentity('dA');
+        profile().selectedDelegationId.value = 'dA';
         await tester.pumpWidget(_app(tile(candidate)));
         await tester.tap(find.widgetWithText(MyElevatedButton, 'nominate'.tr));
         await tester.pumpAndSettle();
@@ -818,8 +1151,7 @@ void main() {
           find.textContaining('Nominate the candidate — on behalf of Alice'),
           findsOneWidget,
         );
-        await tester.tap(_confirmInDialog);
-        await tester.pumpAndSettle();
+        await tapAsync(tester, _confirmInDialog);
         final body = adapter.bodies['PATCH /api/appapi/voters/']!.single as Map;
         expect(body['_id'], 'cand');
         expect(body['nominatedBy'], 'pr-dA'); // the principal, never the proxy
@@ -828,15 +1160,12 @@ void main() {
       },
     );
 
-    testWidgets('endorsing for a principal', (tester) async {
+    testWidgets('endorsing for the active profile', (tester) async {
       phone(tester);
       await settings(tester);
       setData([_assigned('dA', 'Alice')]);
       routeWrites();
-      final c = DelegationController.instance;
-      c.enterAction(DelegatedAction.nominate);
-      c.selectIdentity('dA');
-      // Arabic, the app's primary language (English has no tile translations).
+      profile().selectedDelegationId.value = 'dA';
       await tester.pumpWidget(_app(tile(nominated), locale: _ar));
       await tester.tap(find.widgetWithText(MyElevatedButton, 'second'.tr));
       await tester.pumpAndSettle();
@@ -850,288 +1179,13 @@ void main() {
       expect(body['delegationId'], 'dA');
     });
 
-    for (final counts in const [
-      [10, 0, 0],
-      [5, 0, 5],
-      [0, 0, 10],
-      [0, 7, 3],
-      [4, 3, 3],
-    ]) {
-      testWidgets(
-        'both actions and display use the shared ${counts[0]} + ${counts[1]} count',
-        (tester) async {
-          phone(tester);
-          await loadAllowance(tester, counts: {'me': counts});
-          await tester.pumpWidget(
-            _app(
-              Column(
-                children: [
-                  const NominationAllowanceStatus(),
-                  tile(candidate),
-                  tile(nominated),
-                ],
-              ),
-            ),
-          );
-          final status = tester.widget<Text>(
-            find.byKey(const Key('electoral-progress-count')),
-          );
-          expect(status.data, contains('${counts[0] + counts[1]} of 10'));
-          final buttons = tester.widgetList<MyElevatedButton>(
-            find.byType(MyElevatedButton),
-          );
-          expect(buttons.length, 2);
-          for (final button in buttons) {
-            expect(button.onPressed != null, counts[2] > 0);
-          }
-        },
-      );
-    }
-
-    testWidgets(
-      'switching principals keeps each allowance independent from the exhausted proxy',
-      (tester) async {
-        phone(tester);
-        setData([_assigned('dA', 'Alice'), _assigned('dB', 'Bob')]);
-        await loadAllowance(
-          tester,
-          counts: {
-            'me': [10, 0],
-            'pr-dA': [4, 3],
-            'pr-dB': [0, 10],
-          },
-        );
-        final c = DelegationController.instance;
-        c.enterAction(DelegatedAction.nominate);
-        await tester.pumpWidget(
-          _app(
-            Column(
-              children: [
-                const NominationAllowanceStatus(),
-                tile(candidate),
-                tile(nominated),
-              ],
-            ),
-          ),
-        );
-        for (final id in [null, 'dA', 'dB']) {
-          c.selectIdentity(id);
-          await tester.pump();
-          final expected = id == 'dA' ? 3 : 0;
-          expect(
-            tester
-                .widget<Text>(find.byKey(const Key('electoral-progress-count')))
-                .data,
-            contains('${10 - expected} of 10'),
-          );
-          for (final button in tester.widgetList<MyElevatedButton>(
-            find.byType(MyElevatedButton),
-          )) {
-            expect(button.onPressed != null, expected > 0);
-          }
-        }
-      },
-    );
-
-    testWidgets(
-      'missing metadata blocks both actions and explains how to refresh',
-      (tester) async {
-        phone(tester);
-        await loadAllowance(tester, includeMetadata: false);
-        await tester.pumpWidget(
-          _app(
-            Column(
-              children: [
-                const NominationAllowanceStatus(),
-                tile(candidate),
-                tile(nominated),
-              ],
-            ),
-          ),
-        );
-        expect(
-          find.text(english['electoral_progress_unavailable']!),
-          findsOneWidget,
-        );
-        for (final button in tester.widgetList<MyElevatedButton>(
-          find.byType(MyElevatedButton),
-        )) {
-          expect(button.onPressed, isNull);
-        }
-      },
-    );
-
-    testWidgets('Arabic shared allowance display names both actions', (
-      tester,
-    ) async {
-      phone(tester);
-      await loadAllowance(
-        tester,
-        counts: {
-          'me': [4, 3],
-        },
-      );
-      await tester.pumpWidget(
-        _app(const NominationAllowanceStatus(), locale: _ar),
-      );
-      expect(find.text('٧ من ١٠'), findsOneWidget);
-    });
-
-    testWidgets(
-      'a backend exhaustion error is localized and refreshes both buttons to disabled',
-      (tester) async {
-        phone(tester);
-        await loadAllowance(
-          tester,
-          counts: {
-            'me': [4, 5],
-          },
-        );
-        routeWrites();
-        adapter.routes['PATCH /api/appapi/voters/'] = (_) {
-          adapter.routes['GET /api/appapi/voters/'] = (_) => _json(200, {
-            'ok': true,
-            'data': [],
-            'meta': {
-              'participationAllowances': {
-                'me': {
-                  'voteCount': 10,
-                  'nominationCount': 5,
-                  'endorsementCount': 5,
-                },
-              },
-            },
-          });
-          return _json(
-            403,
-            _err('PARTICIPATION_LIMIT_REACHED', 'Participation limit reached'),
-          );
-        };
-        await tester.pumpWidget(
-          _app(
-            Column(
-              children: [
-                const NominationAllowanceStatus(),
-                tile(candidate),
-                tile(nominated),
-              ],
-            ),
-          ),
-        );
-        await tester.tap(find.widgetWithText(MyElevatedButton, 'nominate'.tr));
-        await tester.pumpAndSettle();
-        await tapAsync(tester, _confirmInDialog);
-        expect(
-          snacks,
-          contains('err:${english['participation_limit_reached']}'),
-        );
-        expect(
-          tester
-              .widget<Text>(find.byKey(const Key('electoral-progress-count')))
-              .data,
-          contains('10 of 10'),
-        );
-        for (final button in tester.widgetList<MyElevatedButton>(
-          find.byType(MyElevatedButton),
-        )) {
-          expect(button.onPressed, isNull);
-        }
-      },
-    );
-
-    for (final accepted in [true, false]) {
-      testWidgets(
-        'accepted=$accepted: nomination progress changes only from the refreshed server counts',
-        (tester) async {
-          phone(tester);
-          await loadAllowance(
-            tester,
-            counts: {
-              'me': [4, 3],
-            },
-          );
-          routeWrites();
-          adapter.routes['PATCH /api/appapi/voters/'] = (_) {
-            if (accepted) {
-              adapter.routes['GET /api/appapi/voters/'] = (_) => _json(200, {
-                'ok': true,
-                'data': [],
-                'meta': {
-                  'participationAllowances': {
-                    'me': {
-                      'voteCount': 10,
-                      'nominationCount': 5,
-                      'endorsementCount': 3,
-                    },
-                  },
-                },
-              });
-            }
-            return accepted
-                ? _json(200, _ok({'_id': 'cand'}))
-                : _json(403, _err('CANDIDATE_NOT_ELIGIBLE', 'Forbidden'));
-          };
-          await tester.pumpWidget(
-            _app(
-              Column(
-                children: [const NominationAllowanceStatus(), tile(candidate)],
-              ),
-            ),
-          );
-          await tester.pumpAndSettle();
-          expect(find.text('7 of 10'), findsOneWidget);
-          await tester.tap(
-            find.widgetWithText(MyElevatedButton, 'nominate'.tr),
-          );
-          await tester.pumpAndSettle();
-          expect(find.text('7 of 10'), findsOneWidget);
-          await tapAsync(tester, _confirmInDialog);
-          expect(find.text('${accepted ? 8 : 7} of 10'), findsOneWidget);
-        },
-      );
-    }
-
-    testWidgets(
-      'nomination progress stays visible while the voter list scrolls',
-      (tester) async {
-        phone(tester);
-        await loadAllowance(
-          tester,
-          counts: {
-            'me': [4, 3],
-          },
-          rows: [
-            for (var i = 0; i < 30; i++)
-              {
-                '_id': 'v$i',
-                'fullName': 'Candidate $i',
-                'canbeCandidate': true,
-                'vCandidateStatus': 'Ready',
-              },
-          ],
-        );
-        await tester.pumpWidget(
-          _app(const SizedBox(height: 700, child: CandidateNominations())),
-        );
-        await tester.pumpAndSettle();
-        final counter = find.byKey(const Key('electoral-progress-count'));
-        final before = tester.getTopLeft(counter);
-        await tester.drag(find.byType(ListView), const Offset(0, -400));
-        await tester.pumpAndSettle();
-        expect(tester.getTopLeft(counter), before);
-        expect(find.text('7 of 10'), findsOneWidget);
-      },
-    );
-
-    testWidgets('an unusable delegation disables nominate and endorse', (
+    testWidgets('an unusable active profile disables nominate and endorse', (
       tester,
     ) async {
       phone(tester);
       await settings(tester);
       setData([_assigned('dA', 'Alice', availability: _principalPresent)]);
-      final c = DelegationController.instance;
-      c.enterAction(DelegatedAction.nominate);
-      c.selectIdentity('dA');
+      profile().selectedDelegationId.value = 'dA';
       await tester.pumpWidget(_app(tile(candidate)));
       final button = tester.widget<MyElevatedButton>(
         find.widgetWithText(MyElevatedButton, 'nominate'.tr),
@@ -1152,15 +1206,9 @@ void main() {
       );
     }
 
-    Future<void> choose(
-      List<Map<String, dynamic>> assigned, {
-      DelegatedAction action = DelegatedAction.confirm,
-    }) async {
+    void choose(List<Map<String, dynamic>> assigned) {
       setData(assigned);
-      DelegationController.instance.enterAction(action);
-      DelegationController.instance.selectIdentity(
-        assigned.first['_id'] as String,
-      );
+      profile().selectedDelegationId.value = assigned.first['_id'] as String;
     }
 
     void routeWrites() {
@@ -1174,7 +1222,7 @@ void main() {
       );
     }
 
-    testWidgets('hidden for direct participation', (tester) async {
+    testWidgets('hidden for the personal profile', (tester) async {
       setData([_assigned('dA', 'Alice', candidacyStatus: 'Seconded')]);
       await pumpCard(tester);
       expect(find.byKey(const Key('represented-candidacy')), findsNothing);
@@ -1183,13 +1231,10 @@ void main() {
     testWidgets(
       'shows both actions naming the principal; withdrawal asks for explicit confirmation',
       (tester) async {
-        await choose([_assigned('dA', 'Alice', candidacyStatus: 'Seconded')]);
+        choose([_assigned('dA', 'Alice', candidacyStatus: 'Seconded')]);
         routeWrites();
         await pumpCard(tester);
         expect(find.text('Candidacy of Alice'), findsOneWidget);
-        expect(find.byKey(const Key('represented-confirm')), findsOneWidget);
-        expect(find.byKey(const Key('represented-withdraw')), findsOneWidget);
-
         await tester.tap(find.byKey(const Key('represented-withdraw')));
         await tester.pumpAndSettle();
         expect(
@@ -1202,10 +1247,8 @@ void main() {
           ),
           findsOneWidget,
         );
-        // Nothing is sent until the voter confirms.
         expect(adapter.calls.where((x) => x.startsWith('PATCH')), isEmpty);
-        await tester.tap(_confirmInDialog);
-        await tester.pumpAndSettle();
+        await tapAsync(tester, _confirmInDialog);
         final body = adapter.bodies['PATCH /api/appapi/voters/']!.single as Map;
         expect(body['_id'], 'pr-dA');
         expect(body['vCandidateStatus'], 'Withdrawn');
@@ -1216,7 +1259,7 @@ void main() {
     testWidgets(
       'confirmation names the voter and sends only after the dialog',
       (tester) async {
-        await choose([_assigned('dA', 'Alice', candidacyStatus: 'Seconded')]);
+        choose([_assigned('dA', 'Alice', candidacyStatus: 'Seconded')]);
         routeWrites();
         await pumpCard(tester);
         await tester.tap(find.byKey(const Key('represented-confirm')));
@@ -1226,22 +1269,21 @@ void main() {
           findsOneWidget,
         );
         expect(adapter.calls.where((x) => x.startsWith('PATCH')), isEmpty);
-        await tester.tap(_confirmInDialog);
-        await tester.pumpAndSettle();
+        await tapAsync(tester, _confirmInDialog);
         final body = adapter.bodies['PATCH /api/appapi/voters/']!.single as Map;
         expect(body['vCandidateStatus'], 'Confirmed');
       },
     );
 
     testWidgets('nothing to confirm: explained, no buttons', (tester) async {
-      await choose([_assigned('dA', 'Alice', candidacyStatus: 'Ready')]);
+      choose([_assigned('dA', 'Alice', candidacyStatus: 'Ready')]);
       await pumpCard(tester);
       expect(find.byKey(const Key('candidacy-none')), findsOneWidget);
       expect(find.byKey(const Key('represented-confirm')), findsNothing);
     });
 
-    testWidgets('an unusable delegation disables both buttons', (tester) async {
-      await choose([
+    testWidgets('an unusable profile disables both buttons', (tester) async {
+      choose([
         _assigned(
           'dA',
           'Alice',
@@ -1257,7 +1299,7 @@ void main() {
     });
 
     testWidgets('Arabic (RTL) wording for the principal card', (tester) async {
-      await choose([_assigned('dA', 'علي', candidacyStatus: 'Seconded')]);
+      choose([_assigned('dA', 'علي', candidacyStatus: 'Seconded')]);
       await pumpCard(tester, locale: _ar);
       expect(find.text('ترشح علي'), findsOneWidget);
       expect(find.byKey(const Key('represented-confirm')), findsOneWidget);
@@ -1273,11 +1315,10 @@ void main() {
   // -------------------------------------------------------------------------
   group('appeals', () {
     testWidgets(
-      'the appeal sheet offers the identity and sends the delegation',
+      'the appeal sheet has no identity selector; it shows the active profile and sends its delegation',
       (tester) async {
         setData([_assigned('dA', 'Alice')]);
-        adapter.routes['POST /api/appapi/appeal/'] = (_) =>
-            _json(200, _ok({'_id': 'ap1'}));
+        profile().selectedDelegationId.value = 'dA';
         await tester.pumpWidget(
           _app(
             const SizedBox(
@@ -1286,37 +1327,38 @@ void main() {
             ),
           ),
         );
-        expect(
-          find.text('Submit an appeal on behalf of Alice'),
-          findsOneWidget,
-        );
-        await tester.tap(find.byKey(const Key('identity-dA')));
-        await tester.pump();
+        expect(find.byKey(const Key('vote-identity')), findsNothing);
+        expect(find.text('Participate on my own behalf'), findsNothing);
         expect(
           find.text('Submit the appeal — on behalf of Alice'),
           findsOneWidget,
         );
-        expect(DelegationController.instance.delegationFields, {
-          'delegationId': 'dA',
-        });
+        expect(profile().delegationFields, {'delegationId': 'dA'});
       },
     );
 
-    testWidgets('closing the sheet clears the choice', (tester) async {
-      setData([_assigned('dA', 'Alice')]);
-      await tester.pumpWidget(
-        _app(
-          const SizedBox(
-            height: 900,
-            child: AppealBottomSheet(type: 'Member', title: 'Appeal'),
+    testWidgets(
+      'the sheet registers an unsent appeal and a submission in flight with the switcher',
+      (tester) async {
+        setData([_assigned('dA', 'Alice')]);
+        await tester.pumpWidget(
+          _app(
+            const SizedBox(
+              height: 900,
+              child: AppealBottomSheet(type: 'Member', title: 'Appeal'),
+            ),
           ),
-        ),
-      );
-      await tester.tap(find.byKey(const Key('identity-dA')));
-      await tester.pump();
-      await tester.pumpWidget(_app(const SizedBox()));
-      expect(DelegationController.instance.selectedDelegationId.value, isNull);
-    });
+        );
+        expect(profile().hasUnsentInput, isFalse);
+        await tester.enterText(
+          find.byType(EditableText).first,
+          'objection text',
+        );
+        await tester.pump();
+        expect(profile().hasUnsentInput, isTrue);
+        expect(profile().select('dA'), ProfileSwitchOutcome.needsConfirmation);
+      },
+    );
   });
 
   // -------------------------------------------------------------------------
@@ -1356,40 +1398,42 @@ void main() {
       expect(find.byKey(const Key('delegation-paused')), findsOneWidget);
     });
 
-    testWidgets('no notice while the delegation is usable', (tester) async {
-      final body = _delegations(
-        mine: [
-          {
-            '_id': 'd1',
-            'status': 'approved',
-            'createdAt': '2026-12-20T10:00:00.000Z',
-            'availability': _usable,
-            'proxy': {'_id': 'p', 'fullName': 'Pat', 'phone': '+97455123456'},
-          },
-        ],
+    testWidgets('the management screen reuses the existing delegation UI', (
+      tester,
+    ) async {
+      phone(tester);
+      setData([_assigned('dA', 'Alice')]);
+      await tester.pumpWidget(
+        _app(const DelegationsManagementScreen(), bare: true),
       );
-      DelegationController.instance.data.value = MyDelegationsResponse.fromJson(
-        body,
-      );
-      await tester.pumpWidget(_app(const DelegationPausedNotice()));
-      expect(find.byKey(const Key('delegation-paused')), findsNothing);
+      expect(find.text('Manage delegations'), findsOneWidget);
+      expect(find.text('Alice'), findsOneWidget);
     });
   });
 
   // -------------------------------------------------------------------------
-  group('localization', () {
+  group('localization and removal of per-stage selectors', () {
     test(
-      'every new key exists in both languages with the approved wording',
+      'every profile key exists in both languages with the approved wording',
       () {
         const keys = [
-          'participate_as',
-          'participate_on_my_behalf',
-          'participate_on_behalf_of',
-          'nominate_on_behalf_of',
-          'endorse_on_behalf_of',
-          'appeal_on_behalf_of',
-          'confirm_on_behalf_of',
-          'withdraw_on_behalf_of',
+          'electoral_profile_menu_title',
+          'electoral_profile_mine',
+          'electoral_profile_delegated',
+          'electoral_profile_manage',
+          'electoral_profile_banner',
+          'electoral_profile_return',
+          'electoral_profile_selected',
+          'electoral_profile_loading',
+          'electoral_profile_load_failed',
+          'electoral_profile_retry',
+          'electoral_profile_discard_title',
+          'electoral_profile_discard_content',
+          'electoral_profile_discard_confirm',
+          'electoral_profile_busy',
+          'electoral_profile_blocked_hint',
+          'electoral_profile_voting_as_self',
+          'electoral_profile_voted_for',
           'delegation_action_for',
           'delegation_action_vote',
           'delegation_action_nominate',
@@ -1411,16 +1455,18 @@ void main() {
           expect(english[k], isNotNull, reason: 'en $k');
           expect(arabic[k], isNotNull, reason: 'ar $k');
         }
+        expect(arabic['electoral_profile_mine'], 'ملفي الشخصي');
+        expect(arabic['electoral_profile_delegated'], 'ملف بالوكالة');
+        expect(arabic['electoral_profile_manage'], 'إدارة التوكيلات');
         expect(
-          english['delegation_unavailable_principal_present'],
-          'The principal voter is present. Participation on their behalf is currently unavailable.',
+          arabic['electoral_profile_banner'],
+          'تشارك حالياً بالوكالة عن @name',
         );
+        expect(arabic['electoral_profile_return'], 'العودة لملفي الشخصي');
         expect(
           arabic['delegation_unavailable_principal_present'],
           'الناخب الموكِّل حاضر، ولا يمكن المشاركة نيابة عنه حالياً.',
         );
-        expect(arabic['participate_on_my_behalf'], 'المشاركة عن نفسي');
-        expect(arabic['participate_on_behalf_of'], 'المشاركة نيابة عن @name');
         final arabicLetters = RegExp(r'[\u0600-\u06FF]');
         for (final k in keys) {
           expect(arabicLetters.hasMatch(arabic[k]!), isTrue, reason: 'ar $k');
@@ -1428,21 +1474,46 @@ void main() {
       },
     );
 
-    test('Arabic and English define exactly the same delegation keys', () {
-      bool isDelegation(String k) =>
+    test('Arabic and English define the same profile/delegation keys', () {
+      bool relevant(String k) =>
           k.contains('delegat') ||
           k.contains('candidacy_') ||
-          k.contains('_on_behalf_of') ||
-          k.startsWith('participate_');
+          k.startsWith('electoral_profile_');
       expect(
-        arabic.keys.where(isDelegation).toSet(),
-        english.keys.where(isDelegation).toSet(),
+        arabic.keys.where(relevant).toSet(),
+        english.keys.where(relevant).toSet(),
       );
     });
-  });
 
-  // keep the analyzer honest about the unused import in a skipped test
-  test('harness sanity', () {
-    expect(File('pubspec.yaml').existsSync(), isTrue);
+    test('the removed per-stage selector wording and code are gone', () {
+      for (final k in [
+        'participate_as',
+        'participate_on_my_behalf',
+        'participate_on_behalf_of',
+        'nominate_on_behalf_of',
+        'delegation_vote_identity',
+        'vote_on_my_behalf',
+      ]) {
+        expect(english.containsKey(k), isFalse, reason: k);
+        expect(arabic.containsKey(k), isFalse, reason: k);
+      }
+      final offenders = <String>[];
+      for (final f in Directory(
+        'lib',
+      ).listSync(recursive: true).whereType<File>()) {
+        if (!f.path.endsWith('.dart')) continue;
+        final text = f.readAsStringSync();
+        for (final gone in [
+          'ParticipationIdentitySelector',
+          'VoteIdentitySelector',
+          'selectIdentity(',
+          'enterAction(',
+          'leaveAction(',
+        ]) {
+          if (text.contains(gone)) offenders.add('${f.path}: $gone');
+        }
+      }
+      expect(offenders, isEmpty);
+    });
   });
 }

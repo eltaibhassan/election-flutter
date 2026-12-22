@@ -14,6 +14,7 @@ import 'package:election/api.dart';
 import 'package:election/controllers/auth_rep.dart';
 import 'package:election/controllers/delegation_controller.dart';
 import 'package:election/controllers/election_setting_controller.dart';
+import 'package:election/controllers/electoral_profile_controller.dart';
 import 'package:election/controllers/theme_setting_controller.dart';
 import 'package:election/controllers/user_controller.dart';
 import 'package:election/controllers/voters_controller.dart';
@@ -23,8 +24,7 @@ import 'package:election/models/election_setting.dart';
 import 'package:election/models/voters.dart';
 import 'package:election/screens/delegations/delegation_section.dart';
 import 'package:election/screens/delegations/delegation_sheet.dart';
-import 'package:election/screens/delegations/participation_identity.dart';
-import 'package:election/screens/delegations/vote_identity_selector.dart';
+import 'package:election/screens/electoral_profile/electoral_profile_widgets.dart';
 import 'package:election/utils/function/pub_funtion.dart';
 import 'package:election/utils/widget/stage_attendance_guard.dart';
 import 'package:flutter_localizations/flutter_localizations.dart'
@@ -182,6 +182,7 @@ void main() {
     Get.put(UserController());
     Get.put(ElectionSettingController());
     final c = Get.put(DelegationController());
+    Get.put(ElectoralProfileController());
     Get.updateLocale(const Locale('ar', 'SD'));
     c.data.value = MyDelegationsResponse.fromJson({
       'asPrincipal': [
@@ -208,13 +209,14 @@ void main() {
     });
     await tester.pumpWidget(
       _app(
-        const Column(children: [VoteIdentitySelector(), DelegationsSection()]),
+        const Column(children: [ElectoralProfileSheet(), DelegationsSection()]),
         const Locale('ar', 'SD'),
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('المشاركة عن نفسي'), findsOneWidget);
-    expect(find.text('التصويت نيابة عن سارة'), findsOneWidget);
+    expect(find.text('ملفي الشخصي'), findsOneWidget);
+    expect(find.text('ملف بالوكالة'), findsOneWidget);
+    expect(find.text('سارة'), findsWidgets);
     expect(find.textContaining('صورة غير واضحة'), findsOneWidget);
     expect(find.byKey(const Key('delegation-new-request')), findsOneWidget);
     Get.reset();
@@ -237,6 +239,7 @@ void main() {
         Get.put(ElectionSettingController());
         Get.put(VoterController());
         final c = Get.put(DelegationController());
+        final p = Get.put(ElectoralProfileController());
         Get.updateLocale(locale);
         final snacks = <String>[];
         debugSnackOverride = (d, {required success}) => snacks.add(d);
@@ -372,6 +375,10 @@ void main() {
         await tester.tap(find.byKey(const Key('delegation-pick-image')));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('delegation-submit')));
+        // Upload + request go through the mocked HTTP layer; a slower device needs a moment.
+        for (var i = 0; i < 20 && status != 'pending'; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 250));
+        }
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('delegation-success')), findsOneWidget);
         expect(status, 'pending');
@@ -379,11 +386,14 @@ void main() {
         // 2-3. The committee approves; the proxy is still absent.
         status = 'approved';
         c.resetSession();
+        p.resetSession();
         viewer = 'proxy';
         await c.fetch();
         await tester.pumpWidget(
           _app(
-            const ParticipationIdentitySelector(action: DelegatedAction.vote),
+            const Column(
+              children: [ElectoralProfileSheet(), ActiveProfileBanner()],
+            ),
             locale,
           ),
         );
@@ -392,15 +402,15 @@ void main() {
           find.text('delegation_unavailable_proxy_absent'.tr),
           findsOneWidget,
         );
-        // 4. Delegated participation is blocked.
+        // 4. Delegated participation is blocked: the profile cannot be chosen.
         await tester.tap(
-          find.byKey(const Key('identity-d1')),
+          find.byKey(const Key('profile-d1')),
           warnIfMissed: false,
         );
         await tester.pump();
-        expect(c.selectedDelegationId.value, isNull);
+        expect(p.selectedDelegationId.value, isNull);
 
-        // 5-6. The proxy becomes present: it becomes available.
+        // 5-6. The proxy becomes present: the profile becomes available.
         proxyAttended = true;
         await c.fetch();
         await tester.pumpAndSettle();
@@ -408,42 +418,43 @@ void main() {
           find.text('delegation_unavailable_proxy_absent'.tr),
           findsNothing,
         );
-        await tester.tap(find.byKey(const Key('identity-d1')));
+        await tester.tap(find.byKey(const Key('profile-d1')));
         await tester.pump();
-        expect(c.selectedDelegationId.value, 'd1');
-        expect(c.blocked, isFalse);
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        await tester.pumpAndSettle();
+        expect(p.selectedDelegationId.value, 'd1');
+        expect(p.blocked, isFalse);
+        // The persistent banner names the voter and offers the way back.
+        expect(find.byKey(const Key('active-profile-banner')), findsOneWidget);
+        expect(
+          find.text('electoral_profile_banner'.trParams({'name': 'Alice'})),
+          findsOneWidget,
+        );
 
         // 7. The proxy completes the action for the principal.
         final voted = await VoterController.instance.submitVoting(
           data: {
             'candidateIds': ['6b24d63e5f6281b7e7ee31cf'],
-            ...c.delegationFields,
+            ...p.delegationFields,
           },
         );
         expect(voted, VoteSubmitOutcome.recorded);
         expect(ballots, 1);
+        expect(p.selectedDelegationId.value, 'd1'); // not switched afterwards
 
-        // 8-9. The principal becomes present: delegated participation stops.
+        // 8-9. The principal becomes present: delegated participation stops,
+        // the profile stays selected but blocked, with the reason.
         principalAttended = true;
         await c.fetch();
-        c.enterAction(DelegatedAction.nominate);
-        await tester.pumpWidget(
-          _app(
-            const ParticipationIdentitySelector(
-              action: DelegatedAction.nominate,
-              genericLabel: true,
-            ),
-            locale,
-          ),
-        );
         await tester.pumpAndSettle();
+        expect(find.byKey(const Key('active-profile-reason')), findsOneWidget);
         expect(
-          find.text('delegation_unavailable_principal_present'.tr),
-          findsOneWidget,
+          find.textContaining('delegation_unavailable_principal_present'.tr),
+          findsWidgets,
         );
         final sentBefore = posts.length;
-        c.selectIdentity('d1');
-        expect(c.blocked, isTrue);
+        expect(p.selectedDelegationId.value, 'd1');
+        expect(p.blocked, isTrue);
         final refused = await VoterController.instance.submitVoting(
           data: {
             'candidateIds': ['6b24d63e5f6281b7e7ee31cf'],
@@ -466,15 +477,20 @@ void main() {
         principalAttended = false;
         await c.fetch();
         await tester.pumpAndSettle();
-        expect(c.blocked, isFalse);
+        expect(p.blocked, isFalse);
         final duplicate = await VoterController.instance.submitVoting(
           data: {
             'candidateIds': ['6b24d63e5f6281b7e7ee31cf'],
-            ...c.delegationFields,
+            ...p.delegationFields,
           },
         );
         expect(duplicate, VoteSubmitOutcome.alreadyVoted);
         expect(ballots, 1);
+
+        // The voter returns to their own profile only by choosing to.
+        await tester.tap(find.byKey(const Key('profile-return')));
+        await tester.pumpAndSettle();
+        expect(p.selectedDelegationId.value, isNull);
 
         Get.reset();
         debugSnackOverride = null;

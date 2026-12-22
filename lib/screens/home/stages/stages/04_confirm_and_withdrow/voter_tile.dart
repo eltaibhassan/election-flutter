@@ -1,4 +1,4 @@
-import 'package:election/controllers/delegation_controller.dart';
+import 'package:election/controllers/electoral_profile_controller.dart';
 import 'package:election/controllers/user_controller.dart';
 import 'package:election/controllers/voters_controller.dart';
 import 'package:election/models/voters.dart';
@@ -120,7 +120,7 @@ Widget _buildNominatedButton(BuildContext context, VotersModel voter) {
   // buttons are hidden so the two identities can never be mixed up.
   final himself =
       UserController.instance.userInfo.value?.id == voter.id &&
-      DelegationController.instance.selectedDelegationId.value == null;
+      ElectoralProfileController.instance.selectedDelegationId.value == null;
 
   if (voter.vCandidateStatus == VCandidateStatus.confirmed) {
     return Padding(

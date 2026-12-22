@@ -1,7 +1,7 @@
 import 'package:election/utils/widget/api_failure.dart';
-import 'package:election/controllers/delegation_controller.dart';
+import 'package:election/controllers/electoral_profile_controller.dart';
 import 'package:election/controllers/election_setting_controller.dart';
-import 'package:election/screens/delegations/vote_identity_selector.dart';
+import 'package:election/screens/electoral_profile/electoral_profile_widgets.dart';
 import 'package:election/controllers/user_controller.dart';
 import 'package:election/controllers/voters_controller.dart';
 import 'package:election/models/voters.dart';
@@ -35,14 +35,15 @@ class Voting extends StatelessWidget {
             cs: cs,
             child: Obx(() {
               final selectedVoters = VoterController.instance.selectedVoters;
-              final delegation = DelegationController.instance;
-              final onBehalf = delegation.selectedDelegationId.value != null;
+              final delegation = ElectoralProfileController.instance;
+              final onBehalf = delegation.isDelegated;
               final represented = delegation.selectedDelegation;
-              // The voter's own ballot status only matters for their own vote.
-              final hasVoted =
-                  !onBehalf &&
-                  UserController.instance.userInfo.value?.voteStatus ==
-                      VoteStatus.voted;
+              // Voting status of the REPRESENTED voter: the principal's own ballot
+              // when delegated, never the proxy's.
+              final hasVoted = onBehalf
+                  ? delegation.activeVoted
+                  : UserController.instance.userInfo.value?.voteStatus ==
+                        VoteStatus.voted;
               final voteCount =
                   ElectionSettingController
                       .instance
@@ -52,7 +53,13 @@ class Voting extends StatelessWidget {
               if (hasVoted) {
                 return Chip(
                   avatar: const Icon(Icons.how_to_vote_rounded, size: 18),
-                  label: Text('you_have_already_voted'.tr),
+                  label: Text(
+                    onBehalf
+                        ? 'electoral_profile_voted_for'.trParams({
+                            'name': represented?.principalName ?? '',
+                          })
+                        : 'you_have_already_voted'.tr,
+                  ),
                 );
               }
               final title = selectedVoters.length == voteCount
@@ -62,9 +69,10 @@ class Voting extends StatelessWidget {
                   ? '${"your_selection".tr} ${selectedVoters.length} ${"candidate".tr}  ${"you_must_choose".tr} $voteCount ${"cannot_undo_your_vote".tr}'
                   : '${"are_you_sure_you_want_to_submit_your_votes".tr} ${"cannot_undo_your_vote".tr}';
               // The represented voter is named in the confirmation itself.
+              // Before submitting: whose ballot it is (own or delegated) and how many.
               final message = represented == null
-                  ? baseMessage
-                  : '${'delegation_confirm_vote_for'.trParams({'name': represented.principalName})}\n\n$baseMessage';
+                  ? '${'electoral_profile_voting_as_self'.trParams({'name': UserController.instance.userInfo.value?.fullName ?? ''})}\n\n$baseMessage'
+                  : '${withDelegatedSummary(DelegatedAction.vote, 'delegation_confirm_vote_for'.trParams({'name': represented.principalName}))}\n\n$baseMessage';
               if (onBehalf && (represented == null || delegation.blocked)) {
                 // The chosen delegation vanished or is not usable right now (for
                 // example the principal is present): nothing can be submitted and the
@@ -103,7 +111,6 @@ class Voting extends StatelessWidget {
             }),
           ),
           const SizedBox(height: 14),
-          const VoteIdentitySelector(),
           const VotingProgress(),
           Expanded(child: _buildVotersList(context)),
         ],

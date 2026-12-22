@@ -1,4 +1,4 @@
-import 'package:election/controllers/delegation_controller.dart';
+import 'package:election/controllers/electoral_profile_controller.dart';
 import 'package:election/controllers/election_setting_controller.dart';
 import 'package:election/controllers/voters_controller.dart';
 import 'package:election/utils/widget/electoral_progress.dart';
@@ -12,9 +12,9 @@ class VotingProgress extends StatelessWidget {
   Widget build(BuildContext context) => Obx(() {
     final voters = VoterController.instance;
     final settings = ElectionSettingController.instance;
-    final delegation = DelegationController.instance;
+    final delegation = ElectoralProfileController.instance;
     return ElectoralProgress(
-      key: ValueKey(delegation.selectedDelegationId.value ?? 'self'),
+      key: ValueKey(delegation.profileKey),
       label: 'electoral_progress_voting'.tr,
       usedCount: voters.selectedVoters.length,
       // Use the same effective maximum (including the existing legacy fallback) as selection.

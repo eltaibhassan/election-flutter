@@ -2,6 +2,8 @@ import 'package:election/utils/widget/api_failure.dart';
 // ignore_for_file: avoid_print
 import 'package:election/controllers/election_setting_controller.dart';
 import 'package:election/controllers/delegation_controller.dart';
+import 'package:election/controllers/electoral_profile_controller.dart';
+import 'package:election/screens/electoral_profile/electoral_profile_widgets.dart';
 import 'package:election/controllers/upgrader.dart';
 import 'package:election/screens/delegations/delegation_section.dart';
 import 'package:election/controllers/user_controller.dart';
@@ -56,7 +58,10 @@ class _ElectionMainState extends State<ElectionMain> {
         VoterController.instance.isSearching;
         return Scaffold(
           appBar: MyAppHeader(
-            title: UserController.instance.userInfo.value?.fullName ?? "",
+            // While a delegated profile is active the header names the represented voter.
+            title: ElectoralProfileController.instance.isDelegated
+                ? ElectoralProfileController.instance.activeName
+                : UserController.instance.userInfo.value?.fullName ?? "",
             subtitle: DateTime.now().hour < 12
                 ? "good_morning".tr
                 : "good_afternoon".tr,
@@ -103,6 +108,8 @@ class _ElectionMainState extends State<ElectionMain> {
               children: [
                 // A present principal with an approved delegation is told it is paused.
                 if (delegationEnabled) const DelegationPausedNotice(),
+                // Slim, persistent: who the voter participates for + the way back.
+                const ActiveProfileBanner(),
                 Expanded(child: buildStage(stage)),
               ],
             ),

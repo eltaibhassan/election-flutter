@@ -6,6 +6,7 @@ import 'dart:async';
 
 import 'package:election/api.dart';
 import 'package:election/controllers/delegation_controller.dart';
+import 'package:election/controllers/electoral_profile_controller.dart';
 import 'package:election/controllers/election_setting_controller.dart';
 import 'package:election/controllers/user_controller.dart';
 import 'package:election/controllers/voiting.controller.dart';
@@ -38,7 +39,10 @@ class VoterController extends GetxController {
   VotersResponse? get voters => _voters.value;
 
   NominationAllowance? get participationAllowance {
-    final id = DelegationController.instance.representedId(
+    final profile = ElectoralProfileController.instance;
+    // Profile-specific data is not authoritative until it has loaded.
+    if (profile.loading.value) return null;
+    final id = profile.representedId(
       UserController.instance.userInfo.value?.id,
     );
     return voters?.meta.participationAllowances[id];
@@ -226,9 +230,9 @@ class VoterController extends GetxController {
   /// (through an approved, currently usable delegation). Only the principal's
   /// own record is named; the server derives it from the delegation again.
   Future<void> actOnRepresentedCandidacy({required String status}) async {
-    final delegation = DelegationController.instance;
+    final delegation = ElectoralProfileController.instance;
     final principal = delegation.selectedDelegation;
-    if (principal == null || !principal.usable) {
+    if (principal == null || delegation.blocked) {
       buildSnackError(
         desc: (delegation.blockedReasonKey ?? 'delegation_not_usable').tr,
       );
@@ -284,16 +288,18 @@ class VoterController extends GetxController {
     Map<String, dynamic> data,
     String delegationId,
   ) async {
+    final profile = ElectoralProfileController.instance;
     final delegation = DelegationController.instance;
-    final principal = delegation.selectedDelegation;
+    final principal = profile.selectedDelegation;
+    // The ballot is bound to the profile that started it: never to another one.
     if (principal == null || principal.id != delegationId) {
       buildSnackError(desc: 'delegation_not_usable'.tr);
       return VoteSubmitOutcome.rejected;
     }
     // Not usable right now (for example the principal is present): never sent.
-    if (!principal.usable) {
+    if (profile.blocked) {
       buildSnackError(
-        desc: (delegation.blockedReasonKey ?? 'delegation_not_usable').tr,
+        desc: (profile.blockedReasonKey ?? 'delegation_not_usable').tr,
       );
       return VoteSubmitOutcome.rejected;
     }
@@ -303,7 +309,6 @@ class VoterController extends GetxController {
       await Api.postApi(path: Paths.voting, data: data);
       if (epoch != SessionEpoch.value) return VoteSubmitOutcome.ignored;
       selectedVoters.clear();
-      delegation.selectIdentity(null);
       buildSnackSuccess(
         desc: 'vote_submitted_on_behalf_of'.trParams({
           'name': principal.principalName,

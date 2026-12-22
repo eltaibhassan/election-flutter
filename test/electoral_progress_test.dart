@@ -2,12 +2,12 @@ import 'dart:ui' show SemanticsRole;
 
 import 'package:election/controllers/delegation_controller.dart';
 import 'package:election/controllers/election_setting_controller.dart';
+import 'package:election/controllers/electoral_profile_controller.dart';
 import 'package:election/controllers/voters_controller.dart';
 import 'package:election/localization/translate.dart';
 import 'package:election/models/delegation.dart';
 import 'package:election/models/election_setting.dart';
 import 'package:election/models/electoral_progress.dart';
-import 'package:election/screens/delegations/vote_identity_selector.dart';
 import 'package:election/screens/home/stages/stages/07-voting/voting_progress.dart';
 import 'package:election/utils/function/pub_funtion.dart';
 import 'package:election/utils/widget/electoral_progress.dart';
@@ -68,6 +68,12 @@ f.Widget app(
   ),
   home: mui.Scaffold(body: f.SingleChildScrollView(child: child)),
 );
+
+/// Profile switches re-fetch the delegations: no network in widget tests.
+class _NoNetworkDelegations extends DelegationController {
+  @override
+  Future<bool> refreshNow() async => true;
+}
 
 void main() {
   setUp(() {
@@ -284,11 +290,13 @@ void main() {
     late _Settings settings;
     late VoterController voters;
     late DelegationController delegation;
+    late ElectoralProfileController profile;
     setUp(() {
       settings = Get.put<ElectionSettingController>(_Settings()) as _Settings;
       settings.value.value = ElectionSettingModel.fromJson({'voteCount': 2});
       voters = Get.put(VoterController());
-      delegation = Get.put(DelegationController());
+      delegation = Get.put<DelegationController>(_NoNetworkDelegations());
+      profile = Get.put(ElectoralProfileController());
       delegation.data.value = MyDelegationsResponse.fromJson({
         'asPrincipal': [],
         'settings': {},
@@ -306,15 +314,9 @@ void main() {
       });
     });
     testWidgets(
-      'selection, deselection at maximum, and identity switches update without combining voters',
+      'selection, deselection at maximum, and profile switches update without combining voters',
       (tester) async {
-        await tester.pumpWidget(
-          app(
-            const f.Column(
-              children: [VoteIdentitySelector(), VotingProgress()],
-            ),
-          ),
-        );
+        await tester.pumpWidget(app(const VotingProgress()));
         expect(find.text('0 of 2'), findsOneWidget);
         expect(voters.toggleVoter('one'), isTrue);
         await tester.pumpAndSettle();
@@ -326,8 +328,12 @@ void main() {
         expect(voters.toggleVoter('one'), isTrue);
         await tester.pumpAndSettle();
         expect(find.text('1 of 2'), findsOneWidget);
-        for (final key in ['identity-a', 'identity-b', 'identity-self']) {
-          await tester.tap(find.byKey(f.Key(key)));
+        for (final id in ['a', 'b', null]) {
+          // Unsent selections: the switch needs confirmation, nothing moves yet.
+          expect(profile.select(id), ProfileSwitchOutcome.needsConfirmation);
+          expect(voters.selectedVoters, isNotEmpty);
+          // Confirmed: the draft is discarded, never transferred.
+          expect(profile.confirmSwitch(id), ProfileSwitchOutcome.switched);
           await tester.pumpAndSettle();
           expect(voters.selectedVoters, isEmpty);
           expect(find.text('0 of 2'), findsOneWidget);
@@ -347,8 +353,7 @@ void main() {
         expect(find.text('Loading…'), findsOneWidget);
         settings.loading.value = false;
         settings.value.value = ElectionSettingModel.fromJson({'voteCount': 2});
-        delegation.enterAction(DelegatedAction.vote);
-        delegation.selectIdentity('missing');
+        profile.selectedDelegationId.value = 'missing';
         await tester.pumpAndSettle();
         expect(find.text('Progress unavailable'), findsOneWidget);
       },

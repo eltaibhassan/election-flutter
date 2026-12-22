@@ -226,9 +226,12 @@ Map<String, String> arabic = {
       "إعدادات الانتخابات غير مكتملة، يرجى التواصل مع اللجنة",
   "ELECTION_SETTINGS_INVALID":
       "إعدادات الانتخابات غير مكتملة، يرجى التواصل مع اللجنة",
-  "participation_limit_reached": "لقد استنفدت الرصيد المشترك للترشيحات والتثنيات.",
-  "shared_allowance_remaining": "الرصيد المشترك المتبقي للترشيحات والتثنيات: @remaining من @limit",
-  "shared_allowance_unavailable": "تعذّر تحميل الرصيد المشترك. حدّث الصفحة قبل المشاركة.",
+  "participation_limit_reached":
+      "لقد استنفدت الرصيد المشترك للترشيحات والتثنيات.",
+  "shared_allowance_remaining":
+      "الرصيد المشترك المتبقي للترشيحات والتثنيات: @remaining من @limit",
+  "shared_allowance_unavailable":
+      "تعذّر تحميل الرصيد المشترك. حدّث الصفحة قبل المشاركة.",
   "results_not_published": "لم تُنشر النتائج بعد",
   "poll_unavailable": "الاستطلاع غير متاح حالياً",
   "invalid_poll_answer": "إجابة الاستطلاع غير صالحة",
@@ -293,9 +296,6 @@ Map<String, String> arabic = {
       "أنت مخوّل بالمشاركة نيابة عن هؤلاء الناخبين أثناء تسجيل حضورك.",
   "delegation_proxy_absent_note":
       "يجب تسجيل حضورك قبل أن تتمكن من المشاركة نيابة عن ناخب آخر.",
-  "delegation_vote_identity": "لمن تصوّت؟",
-  "vote_on_my_behalf": "التصويت عن نفسي",
-  "vote_on_behalf_of": "التصويت نيابة عن @name",
   "delegation_confirm_vote_for": "سيتم تسجيل هذا الصوت نيابة عن @name.",
   "vote_submitted_on_behalf_of": "تم تسجيل التصويت نيابة عن @name",
   "delegation_disabled": "التوكيلات الانتخابية غير مفعّلة.",
@@ -320,14 +320,27 @@ Map<String, String> arabic = {
       "هذا الوكيل يمثّل بالفعل الحد الأقصى من الناخبين.",
   "delegation_reason_required": "السبب مطلوب.",
   "delegation_not_usable": "لا يمكن استخدام هذا التوكيل الآن.",
-  "participate_as": "المشاركة بصفة",
-  "participate_on_my_behalf": "المشاركة عن نفسي",
-  "participate_on_behalf_of": "المشاركة نيابة عن @name",
-  "nominate_on_behalf_of": "الترشيح نيابة عن @name",
-  "endorse_on_behalf_of": "التزكية نيابة عن @name",
-  "appeal_on_behalf_of": "تقديم اعتراض نيابة عن @name",
-  "confirm_on_behalf_of": "تأكيد الترشح نيابة عن @name",
-  "withdraw_on_behalf_of": "سحب الترشح نيابة عن @name",
+  "electoral_profile_menu_title": "الملفات الانتخابية",
+  "electoral_profile_mine": "ملفي الشخصي",
+  "electoral_profile_delegated": "ملف بالوكالة",
+  "electoral_profile_manage": "إدارة التوكيلات",
+  "electoral_profile_banner": "تشارك حالياً بالوكالة عن @name",
+  "electoral_profile_return": "العودة لملفي الشخصي",
+  "electoral_profile_selected": "محدد",
+  "electoral_profile_loading": "جارٍ تحميل هذا الملف…",
+  "electoral_profile_load_failed":
+      "تعذر تحميل هذا الملف. أعد المحاولة أو عد إلى ملفك الشخصي.",
+  "electoral_profile_retry": "إعادة المحاولة",
+  "electoral_profile_discard_title": "تبديل الملف؟",
+  "electoral_profile_discard_content":
+      "سيتم تجاهل اختياراتك غير المرسلة إذا تابعت، ولن تُنقل إلى ملف آخر.",
+  "electoral_profile_discard_confirm": "تجاهل وتبديل",
+  "electoral_profile_busy":
+      "انتظر حتى تنتهي عملية الإرسال الحالية قبل تبديل الملف.",
+  "electoral_profile_blocked_hint":
+      "عد إلى ملفك الشخصي أو اختر ملفاً آخر متاحاً للمتابعة.",
+  "electoral_profile_voting_as_self": "تصوّت لنفسك: @name",
+  "electoral_profile_voted_for": "تم تسجيل صوت @name بالفعل.",
   "delegation_action_for": "@action — نيابة عن @name",
   "delegation_action_vote": "تسجيل الصوت",
   "delegation_action_nominate": "ترشيح المرشح",

@@ -9,6 +9,7 @@ import 'package:election/api_error.dart';
 import 'package:election/controllers/auth_rep.dart';
 import 'package:election/controllers/delegation_controller.dart';
 import 'package:election/controllers/election_setting_controller.dart';
+import 'package:election/controllers/electoral_profile_controller.dart';
 import 'package:election/controllers/theme_setting_controller.dart';
 import 'package:election/controllers/user_controller.dart';
 import 'package:election/controllers/voters_controller.dart';
@@ -20,7 +21,6 @@ import 'package:election/models/election_setting.dart';
 import 'package:election/models/voters.dart';
 import 'package:election/screens/delegations/delegation_section.dart';
 import 'package:election/screens/delegations/delegation_sheet.dart';
-import 'package:election/screens/delegations/vote_identity_selector.dart';
 import 'package:election/utils/constants/stage.dart';
 import 'package:election/utils/function/delegation_validation.dart';
 import 'package:election/utils/function/pub_funtion.dart';
@@ -197,6 +197,7 @@ void main() {
     Get.put(ElectionSettingController());
     Get.put(VoterController());
     Get.put(DelegationController());
+    Get.put(ElectoralProfileController());
     tmp = Directory.systemTemp.createTempSync('delegation_test');
   });
 
@@ -340,8 +341,6 @@ void main() {
         ...codeMessageKeys.values.where((k) => k.startsWith('delegation_')),
         'delegate_a_voter',
         'delegation_submitted',
-        'vote_on_my_behalf',
-        'vote_on_behalf_of',
         'delegation_confirm_vote_for',
         'delegation_status_pending',
         'delegation_status_approved',
@@ -363,8 +362,6 @@ void main() {
         english['delegation_submitted'],
         'Your delegation request has been submitted to the Election Committee and is pending review and approval.',
       );
-      expect(arabic['vote_on_my_behalf'], 'التصويت عن نفسي');
-      expect(arabic['vote_on_behalf_of'], 'التصويت نيابة عن @name');
     });
 
     test('backend delegation codes map to localized keys', () {
@@ -423,20 +420,28 @@ void main() {
         ),
       );
       await c.fetch();
-      c.selectIdentity('dA');
-      expect(c.selectedDelegation!.principalName, 'Alice');
+      final p = ElectoralProfileController.instance;
+      p.selectedDelegationId.value = 'dA';
+      expect(p.selectedDelegation!.principalName, 'Alice');
       routeList(
         _delegations(assigned: [], proxyCanActNow: true),
       ); // revoked meanwhile
       await c.fetch();
       expect(
-        c.selectedDelegationId.value,
+        p.selectedDelegationId.value,
         'dA',
       ); // still what the voter chose ...
-      expect(c.selectedDelegation, isNull); // ... but no longer usable
-      expect(c.selectionLost.value, isTrue); // and the voter is told
-      c.selectIdentity(null);
-      expect(c.selectionLost.value, isFalse);
+      expect(p.selectedDelegation, isNull); // ... but no longer usable
+      expect(
+        p.blocked,
+        isTrue,
+      ); // so actions are disabled and the voter is told
+      expect(p.blockedReasonKey, 'delegation_unavailable_generic');
+      expect(p.delegationFields, isEmpty);
+      // Only an explicit action returns to the own profile.
+      expect(p.returnToSelf(), ProfileSwitchOutcome.switched);
+      expect(p.selectedDelegationId.value, isNull);
+      expect(p.blocked, isFalse);
     });
 
     test('logout / account switch / election change clear requests, assignments and selection', () async {
@@ -448,10 +453,12 @@ void main() {
         ),
       );
       await c.fetch();
-      c.selectIdentity('dA');
+      final p = ElectoralProfileController.instance;
+      p.selectedDelegationId.value = 'dA';
       c.resetSession();
+      p.resetSession();
       expect(c.data.value, isNull);
-      expect(c.selectedDelegationId.value, isNull);
+      expect(p.selectedDelegationId.value, isNull);
       expect(c.assigned, isEmpty);
       expect(c.latest, isNull);
     });
@@ -627,7 +634,7 @@ void main() {
         ),
       );
       await c.fetch();
-      c.selectIdentity('dA');
+      ElectoralProfileController.instance.selectedDelegationId.value = 'dA';
       adapter.routes['POST /api/appapi/voting/'] = (_) =>
           _json(201, _ok({'_id': 'b'}));
       final outcome = await voters.submitVoting(
@@ -645,10 +652,11 @@ void main() {
         UserController.instance.userInfo.value!.voteStatus,
         VoteStatus.notVoted,
       );
+      // The active profile is NOT switched behind the voter's back after a vote.
       expect(
-        c.selectedDelegationId.value,
-        isNull,
-      ); // back to "myself" explicitly, after the vote
+        ElectoralProfileController.instance.selectedDelegationId.value,
+        'dA',
+      );
       expect(snacks.single, startsWith('ok:vote_submitted_on_behalf_of'));
     });
 
@@ -677,7 +685,7 @@ void main() {
         ),
       );
       await c.fetch();
-      c.selectIdentity('dA');
+      ElectoralProfileController.instance.selectedDelegationId.value = 'dA';
       adapter.routes['POST /api/appapi/voting/'] = (_) =>
           _json(400, _err('ALREADY_VOTED', 'you_have_already_voted'));
       final outcome = await voters.submitVoting(
@@ -965,66 +973,6 @@ void main() {
         expect(find.byType(mui.Card), findsNothing);
         expect(find.byKey(const Key('delegation-proxy-note')), findsNothing);
       });
-    });
-
-    group('participation identity', () {
-      Future<void> pumpSelector(WidgetTester tester, {String locale = 'en'}) =>
-          tester.pumpWidget(
-            _app(
-              const VoteIdentitySelector(),
-              locale: locale == 'ar'
-                  ? const Locale('ar', 'SD')
-                  : const Locale('en', 'US'),
-            ),
-          );
-
-      testWidgets(
-        'lists "myself" and each principal by name (English and Arabic)',
-        (tester) async {
-          DelegationController.instance.data.value =
-              MyDelegationsResponse.fromJson(
-                _delegations(
-                  assigned: [_assigned('dA', 'Alice'), _assigned('dB', 'Bob')],
-                  proxyCanActNow: true,
-                ),
-              );
-          await pumpSelector(tester);
-          expect(find.text('Participate on my own behalf'), findsOneWidget);
-          expect(find.text('Vote on behalf of Alice'), findsOneWidget);
-          expect(find.text('Vote on behalf of Bob'), findsOneWidget);
-          await tester.tap(find.byKey(const Key('identity-dB')));
-          await tester.pump();
-          expect(
-            DelegationController.instance.selectedDelegationId.value,
-            'dB',
-          );
-        },
-      );
-
-      testWidgets(
-        'a revoked delegation is reported, not swapped for "myself"',
-        (tester) async {
-          final c = DelegationController.instance;
-          c.data.value = MyDelegationsResponse.fromJson(
-            _delegations(
-              assigned: [_assigned('dA', 'Alice'), _assigned('dB', 'Bob')],
-              proxyCanActNow: true,
-            ),
-          );
-          c.enterAction(DelegatedAction.vote);
-          c.selectIdentity('dA');
-          c.data.value = MyDelegationsResponse.fromJson(
-            _delegations(
-              assigned: [_assigned('dB', 'Bob')],
-              proxyCanActNow: true,
-            ),
-          );
-          c.selectionLost.value = true;
-          await pumpSelector(tester);
-          expect(find.byKey(const Key('identity-lost')), findsOneWidget);
-          expect(c.selectedDelegationId.value, 'dA');
-        },
-      );
     });
   });
 }

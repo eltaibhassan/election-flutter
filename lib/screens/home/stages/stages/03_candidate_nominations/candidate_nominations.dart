@@ -1,7 +1,5 @@
 import 'package:election/utils/widget/api_failure.dart';
-import 'package:election/controllers/delegation_controller.dart';
 import 'package:election/controllers/voters_controller.dart';
-import 'package:election/screens/delegations/participation_identity.dart';
 import 'package:election/screens/home/stages/stages/03_candidate_nominations/voter_tile.dart';
 import 'package:election/screens/home/stages/stages/03_candidate_nominations/allowance_status.dart';
 import 'package:election/screens/home/stages/stages/widget/emptyscreeen.dart';
@@ -32,13 +30,6 @@ class CandidateNominations extends StatelessWidget {
             cs: cs,
           ),
           const SizedBox(height: 14),
-          // Nominate / endorse for myself or for a principal who delegated to
-          // me. The choice belongs to this screen and is cleared when it closes.
-          const ParticipationIdentitySelector(
-            action: DelegatedAction.nominate,
-            genericLabel: true,
-          ),
-          const DelegatedActionBanner(action: DelegatedAction.nominate),
           const NominationAllowanceStatus(),
           const SizedBox(height: 8),
           Expanded(child: _buildVotersList(context)),

@@ -1,4 +1,4 @@
-import 'package:election/controllers/delegation_controller.dart';
+import 'package:election/controllers/electoral_profile_controller.dart';
 import 'package:election/controllers/theme_setting_controller.dart';
 import 'package:election/controllers/user_controller.dart';
 import 'package:election/models/voters.dart';
@@ -33,8 +33,11 @@ class VotingTile extends StatelessWidget {
   /// The voter's own ballot is final once cast; while voting for a principal
   /// the tile stays usable (the server decides whether that right was used).
   bool get isDisabled =>
-      DelegationController.instance.selectedDelegationId.value == null &&
-      UserController.instance.userInfo.value?.voteStatus == VoteStatus.voted;
+      ElectoralProfileController.instance.blocked ||
+      (ElectoralProfileController.instance.isDelegated
+          ? ElectoralProfileController.instance.activeVoted
+          : UserController.instance.userInfo.value?.voteStatus ==
+                VoteStatus.voted);
 
   @override
   Widget build(BuildContext context) {

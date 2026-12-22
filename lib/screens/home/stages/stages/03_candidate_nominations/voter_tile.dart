@@ -1,8 +1,9 @@
+import 'package:election/controllers/electoral_profile_controller.dart';
 import 'package:election/controllers/delegation_controller.dart';
 import 'package:election/controllers/user_controller.dart';
 import 'package:election/controllers/voters_controller.dart';
 import 'package:election/models/voters.dart';
-import 'package:election/screens/delegations/participation_identity.dart';
+import 'package:election/screens/electoral_profile/electoral_profile_widgets.dart';
 import 'package:election/screens/home/stages/stages/widget/confirm_request.dart';
 import 'package:election/screens/home/stages/stages/widget/candidate_details_screen.dart';
 import 'package:election/screens/home/stages/stages/widget/name_status.dart';
@@ -165,12 +166,12 @@ class _ContentSection extends StatelessWidget {
   /// Whom the nomination or endorsement is made for: the principal of the
   /// chosen delegation, otherwise the signed-in voter. Every limit below
   /// applies to THAT voter, never to the authenticated proxy.
-  String? get _actingId => DelegationController.instance.representedId(
+  String? get _actingId => ElectoralProfileController.instance.representedId(
     UserController.instance.userInfo.value?.id,
   );
 
   bool disableNominated() {
-    if (DelegationController.instance.blocked) return true;
+    if (ElectoralProfileController.instance.blocked) return true;
     if (voter.canbeCandidate == false) {
       return true;
     }
@@ -180,7 +181,7 @@ class _ContentSection extends StatelessWidget {
   }
 
   bool disableSeconded() {
-    if (DelegationController.instance.blocked) return true;
+    if (ElectoralProfileController.instance.blocked) return true;
     final himself = voter.id == _actingId;
     if (himself) {
       return true;
@@ -201,14 +202,14 @@ class _ContentSection extends StatelessWidget {
   ) {
     // Reactive: attendance or delegation changes re-evaluate every button.
     return Obx(() {
-      DelegationController.instance.selectedDelegationId.value;
+      ElectoralProfileController.instance.selectedDelegationId.value;
       DelegationController.instance.data.value;
       return _actionButton(context, voter);
     });
   }
 
   Widget _actionButton(BuildContext context, VotersModel voter) {
-    final delegation = DelegationController.instance;
+    final delegation = ElectoralProfileController.instance;
     if (voter.nominatedBy == null) {
       return MyElevatedButton(
         lable: 'nominate'.tr,

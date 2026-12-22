@@ -1,4 +1,5 @@
 import 'package:election/controllers/voters_controller.dart';
+import 'package:election/screens/electoral_profile/electoral_profile_widgets.dart';
 import 'package:election/screens/more/notification.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -117,6 +118,10 @@ class MyAppHeader extends StatelessWidget implements PreferredSizeWidget {
                                   ),
                                   SizedBox(width: 10),
                                 ],
+                                // Electoral profile switcher: only for voters with an
+                                // approved delegation (nothing otherwise).
+                                ProfileAvatarButton(size: size.width * .09),
+                                const SizedBox(width: 10),
                                 _CircleButton(
                                   iconWidget: FaIcon(
                                     FontAwesomeIcons.bell,

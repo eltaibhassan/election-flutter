@@ -2,6 +2,7 @@ import 'package:election/controllers/advertise_controller.dart';
 import 'package:election/controllers/auth_rep.dart';
 import 'package:election/controllers/connect_controller.dart';
 import 'package:election/controllers/delegation_controller.dart';
+import 'package:election/controllers/electoral_profile_controller.dart';
 import 'package:election/controllers/app_setting_controller.dart';
 import 'package:election/controllers/image_controller.dart';
 import 'package:election/controllers/notity_controller.dart';
@@ -38,5 +39,9 @@ class DependencyInjection {
     Get.put<PollController>(PollController(), permanent: true);
     Get.put<AppSettingController>(AppSettingController(), permanent: true);
     Get.put<DelegationController>(DelegationController(), permanent: true);
+    Get.put<ElectoralProfileController>(
+      ElectoralProfileController(),
+      permanent: true,
+    );
   }
 }

@@ -210,6 +210,10 @@ class AssignedDelegation {
   final String id;
   final String principalId;
   final String principalName;
+  final String principalPhotoUrl;
+
+  /// Whether this principal's single ballot was already cast (never the choice).
+  final bool principalVoted;
 
   /// Whether it can be used right now (principal absent, proxy present...).
   final DelegationAvailability availability;
@@ -218,6 +222,8 @@ class AssignedDelegation {
     required this.id,
     required this.principalId,
     required this.principalName,
+    this.principalPhotoUrl = '',
+    this.principalVoted = false,
     // Fail closed: a response without availability is not usable.
     this.availability = const DelegationAvailability(),
     this.candidacy = const PrincipalCandidacy(),
@@ -229,6 +235,8 @@ class AssignedDelegation {
       id: _str(json['_id']),
       principalId: _str(principal['_id']),
       principalName: _str(principal['fullName']),
+      principalPhotoUrl: _str(principal['photoURL']),
+      principalVoted: _str(principal['voteStatus']) == 'Voted',
       availability: DelegationAvailability.fromJson(json['availability']),
       candidacy: PrincipalCandidacy.fromJson(principal['candidacy']),
     );

@@ -1,7 +1,7 @@
-import 'package:election/controllers/delegation_controller.dart';
+import 'package:election/controllers/electoral_profile_controller.dart';
 import 'package:election/controllers/election_setting_controller.dart';
 import 'package:election/controllers/voters_controller.dart';
-import 'package:election/screens/delegations/participation_identity.dart';
+import 'package:election/screens/electoral_profile/electoral_profile_widgets.dart';
 import 'package:election/screens/home/stages/stages/widget/confirm_request.dart';
 import 'package:election/utils/constants/candidate_status.dart';
 import 'package:election/utils/widget/icon_button_save.dart';
@@ -18,7 +18,7 @@ class RepresentedCandidacyCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final delegation = DelegationController.instance;
+    final delegation = ElectoralProfileController.instance;
     return Obx(() {
       final d = delegation.selectedDelegation;
       if (d == null) return const SizedBox.shrink();

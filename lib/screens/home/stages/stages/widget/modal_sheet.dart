@@ -3,9 +3,10 @@ import 'dart:async';
 import 'package:dio/dio.dart' as dio;
 import 'package:election/api.dart';
 import 'package:election/controllers/delegation_controller.dart';
+import 'package:election/controllers/electoral_profile_controller.dart';
 import 'package:election/controllers/image_controller.dart';
 import 'package:election/models/appeal.dart';
-import 'package:election/screens/delegations/participation_identity.dart';
+import 'package:election/screens/electoral_profile/electoral_profile_widgets.dart';
 import 'package:election/screens/home/stages/stages/widget/new_feature_image.dart';
 import 'package:election/utils/function/pub_funtion.dart';
 import 'package:election/utils/function/validator.dart';
@@ -59,10 +60,28 @@ class _AppealBottomSheetState extends State<AppealBottomSheet> {
   void initState() {
     super.initState();
     PackageInfoController.instance.clearImages();
+    // An unsent appeal belongs to the profile it was written for; a submission
+    // in flight locks the profile switcher.
+    ElectoralProfileController.instance.registerGuard(
+      this,
+      ProfileGuard(
+        dirty: () =>
+            _textCtrl.text.trim().isNotEmpty ||
+            PackageInfoController.instance.images.isNotEmpty,
+        busy: () => _isSubmitting,
+        discard: () {
+          _textCtrl.clear();
+          PackageInfoController.instance.clearImages();
+        },
+      ),
+    );
   }
 
   @override
   void dispose() {
+    if (Get.isRegistered<ElectoralProfileController>()) {
+      ElectoralProfileController.instance.unregisterGuard(this);
+    }
     _textCtrl.dispose();
     super.dispose();
   }
@@ -70,6 +89,18 @@ class _AppealBottomSheetState extends State<AppealBottomSheet> {
   Future<void> _submit() async {
     if (_isSubmitting) return;
     if (!(_formKey.currentState?.validate() ?? false)) return;
+
+    // The appeal is bound to the profile that was active when Send was pressed:
+    // the represented voter is derived by the server from the delegation, and
+    // nothing is sent for an unusable profile.
+    final profile = ElectoralProfileController.instance;
+    if (profile.blocked) {
+      buildSnackError(
+        desc: (profile.blockedReasonKey ?? 'delegation_not_usable').tr,
+      );
+      return;
+    }
+    final delegationFields = profile.delegationFields;
 
     final epoch = SessionEpoch.value;
     try {
@@ -106,18 +137,9 @@ class _AppealBottomSheetState extends State<AppealBottomSheet> {
       //   'attachments': fileUrls,
       // };
 
-      // The represented voter is derived by the server from the delegation;
-      // nothing is sent for "myself" or for an identity that is not usable.
-      final delegation = DelegationController.instance;
-      if (delegation.blocked) {
-        buildSnackError(
-          desc: (delegation.blockedReasonKey ?? 'delegation_not_usable').tr,
-        );
-        return;
-      }
       final res = await Api.postApi(
         path: Paths.appeal,
-        data: {...appeal.toJson(), ...delegation.delegationFields},
+        data: {...appeal.toJson(), ...delegationFields},
       );
 
       if (!mounted || epoch != SessionEpoch.value) return;
@@ -125,8 +147,8 @@ class _AppealBottomSheetState extends State<AppealBottomSheet> {
       if (res.data is Map && res.data['ok'] == true) {
         PackageInfoController.instance.clearImages();
         _textCtrl.clear();
-        if (delegation.selectedDelegation != null) {
-          unawaited(delegation.fetch());
+        if (delegationFields.isNotEmpty) {
+          unawaited(DelegationController.instance.fetch());
         }
         Get.back();
         buildSnackSuccess(desc: "appeal_sent_successfully".tr);
@@ -185,11 +207,6 @@ class _AppealBottomSheetState extends State<AppealBottomSheet> {
                   ],
                 ),
                 const SizedBox(height: 12),
-                // File for myself or for a principal who delegated to me. The
-                // choice belongs to this sheet and is cleared when it closes.
-                const ParticipationIdentitySelector(
-                  action: DelegatedAction.appeal,
-                ),
                 MyInputTextFeild(
                   focus: true,
                   controller: _textCtrl,
@@ -214,7 +231,7 @@ class _AppealBottomSheetState extends State<AppealBottomSheet> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                const DelegatedActionBanner(action: DelegatedAction.appeal),
+                const DelegatedSummaryLine(action: DelegatedAction.appeal),
                 SizedBox(
                   width: double.infinity,
                   child: _isSubmitting
@@ -232,7 +249,8 @@ class _AppealBottomSheetState extends State<AppealBottomSheet> {
                       : Obx(
                           () => MyElevatedButton(
                             // An unusable delegated identity can never be submitted.
-                            onPressed: DelegationController.instance.blocked
+                            onPressed:
+                                ElectoralProfileController.instance.blocked
                                 ? null
                                 : _submit,
                             lable: "save".tr,

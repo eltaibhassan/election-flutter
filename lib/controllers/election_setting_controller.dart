@@ -1,3 +1,4 @@
+import 'package:election/realtime/config.dart';
 import 'package:election/realtime/state.dart';
 
 // ignore_for_file: avoid_print
@@ -212,7 +213,7 @@ class ElectionSettingController extends GetxController
                     AppLifecycleState.resumed &&
                 (!RealtimeStatus.connected ||
                     DateTime.now().millisecondsSinceEpoch - _receivedAt >=
-                        60000)) {
+                        RealtimeConfig.safetyRefreshMs)) {
               unawaited(getElectionSettings());
             }
           });

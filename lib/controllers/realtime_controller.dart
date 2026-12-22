@@ -12,6 +12,7 @@ import 'package:election/controllers/polls.dart';
 import 'package:election/controllers/user_controller.dart';
 import 'package:election/controllers/voiting.controller.dart';
 import 'package:election/controllers/voters_controller.dart';
+import 'package:election/realtime/config.dart';
 import 'package:election/realtime/sse.dart';
 import 'package:election/realtime/state.dart';
 import 'package:flutter/widgets.dart';
@@ -84,12 +85,28 @@ class RealtimeController extends GetxController with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _workers.add(ever(UserController.instance.userInfo, (_) => _sync()));
     _workers.add(ever(AuthenController.instance.uid, (_) => _sync()));
-    _safety = Timer.periodic(const Duration(seconds: 60), (_) {
-      if (!_background && _identity.isNotEmpty) {
-        _queue({'voters', 'polls', 'notifications', 'user', 'results'});
-      }
-    });
+    _armSafety();
     _sync();
+  }
+
+  /// One recovery timer: 120 s while a healthy stream is connected, 60 s while it is not.
+  /// It is re-armed on every connection change, so it never runs next to a second timer.
+  void _armSafety() {
+    _safety?.cancel();
+    if (isClosed) return;
+    _safety = Timer(
+      Duration(
+        milliseconds: RealtimeConfig.safetyIntervalMs(
+          connected: RealtimeStatus.connected,
+        ),
+      ),
+      () {
+        if (!_background && _identity.isNotEmpty) {
+          _queue({'voters', 'polls', 'notifications', 'user', 'results'});
+        }
+        _armSafety();
+      },
+    );
   }
 
   void _sync() {
@@ -116,8 +133,11 @@ class RealtimeController extends GetxController with WidgetsBindingObserver {
     _reconnect?.cancel();
     _debounce?.cancel();
     _pending.clear();
+    final wasConnected = RealtimeStatus.connected;
     RealtimeStatus.connected = false;
     state.value = RealtimeConnectionState.disconnected;
+    // Re-arm only on a transport change; repeated failed attempts must not postpone the timer.
+    if (wasConnected) _armSafety();
   }
 
   @override
@@ -162,7 +182,7 @@ class RealtimeController extends GetxController with WidgetsBindingObserver {
       final response = await Api.openRealtime(cancel);
       if (!current()) return;
       if (response.statusCode == 204) {
-        delayMs = 60000;
+        delayMs = RealtimeConfig.disabledRetryMs(_random);
         return;
       }
       final body = response.data;
@@ -182,6 +202,7 @@ class RealtimeController extends GetxController with WidgetsBindingObserver {
           }
           state.value = RealtimeConnectionState.connected;
           RealtimeStatus.connected = true;
+          _armSafety();
           _attempts = 0;
           _queue({
             'settings',
@@ -220,14 +241,18 @@ class RealtimeController extends GetxController with WidgetsBindingObserver {
           in body.stream
               .cast<List<int>>()
               .transform(utf8.decoder)
-              .timeout(const Duration(seconds: 65))) {
+              .timeout(
+                const Duration(
+                  milliseconds: RealtimeConfig.inactivityTimeoutMs,
+                ),
+              )) {
         if (!current()) break;
         parser.add(chunk);
       }
     } on DioException catch (error) {
       final status = error.response?.statusCode;
       unauthorized = unauthorized || status == 401 || status == 403;
-      if (status == 404) delayMs = 60000;
+      if (status == 404) delayMs = RealtimeConfig.disabledRetryMs(_random);
       if (unauthorized && current()) {
         state.value = RealtimeConnectionState.unauthorized;
         unawaited(UserController.instance.getUserProfile(force: true));
@@ -237,16 +262,14 @@ class RealtimeController extends GetxController with WidgetsBindingObserver {
     } finally {
       if (identical(_cancel, cancel)) _cancel = null;
       if (current()) {
+        final wasConnected = RealtimeStatus.connected;
         RealtimeStatus.connected = false;
         if (!unauthorized) {
           state.value = RealtimeConnectionState.disconnected;
-          final backoff = min(
-            60000,
-            1000 * pow(2, min(_attempts++, 6)),
-          ).toInt();
-          delayMs = delayMs == 0
-              ? (backoff * (0.75 + _random.nextDouble() * 0.5)).toInt()
-              : delayMs;
+          if (wasConnected) _armSafety();
+          if (delayMs == 0) {
+            delayMs = RealtimeConfig.reconnectDelayMs(_attempts++, _random);
+          }
           _reconnect?.cancel();
           _reconnect = Timer(
             Duration(milliseconds: delayMs),

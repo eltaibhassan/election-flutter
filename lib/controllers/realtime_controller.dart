@@ -26,12 +26,12 @@ enum RealtimeConnectionState {
 }
 
 const realtimeResources = <String, Set<String>>{
-  'nomination.updated': {'voters', 'user', 'profiles'},
-  'candidate.updated': {'voters', 'user', 'profiles'},
+  'nomination.updated': {'voters', 'user', 'profiles', 'results'},
+  'candidate.updated': {'voters', 'user', 'profiles', 'results'},
   'attendance.updated': {'settings', 'user', 'profiles', 'voters'},
   'delegation.updated': {'settings', 'profiles', 'voters'},
   'stage.updated': {'settings', 'voters', 'profiles', 'results', 'polls'},
-  'election.settings.updated': {'settings', 'voters', 'profiles'},
+  'election.settings.updated': {'settings', 'voters', 'profiles', 'results'},
   'voter.updated': {'user', 'profiles', 'voters'},
   'voter.deleted': {
     'user',

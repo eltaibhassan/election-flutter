@@ -182,8 +182,9 @@ void main() {
       expect(requests, 2);
       expect(controller.electionSettings!.loginStartDate, 2);
     } finally {
-      if (!delayed.isCompleted)
+      if (!delayed.isCompleted) {
         delayed.complete(ok({'_id': 'e', 'stages': []}));
+      }
       SessionEpoch.bump();
       Get.reset();
       Api.dioClient.httpClientAdapter = original;

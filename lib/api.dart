@@ -30,6 +30,7 @@ class Paths {
   static const polls = '/api/appapi/polls/';
   static const pollresponse = '/api/appapi/pollresponse/';
   static const device = '/api/appapi/device/';
+  static const delegations = '/api/appapi/delegations/';
 }
 
 class ApiException implements Exception {

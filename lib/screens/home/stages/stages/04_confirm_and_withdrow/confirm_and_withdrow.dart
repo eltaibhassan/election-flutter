@@ -1,5 +1,8 @@
 import 'package:election/utils/widget/api_failure.dart';
+import 'package:election/controllers/delegation_controller.dart';
 import 'package:election/controllers/voters_controller.dart';
+import 'package:election/screens/delegations/participation_identity.dart';
+import 'package:election/screens/delegations/represented_candidacy_card.dart';
 import 'package:election/screens/home/stages/stages/04_confirm_and_withdrow/voter_tile.dart';
 import 'package:election/screens/home/stages/stages/widget/emptyscreeen.dart';
 import 'package:election/screens/home/stages/stages/widget/stage_header.dart';
@@ -28,6 +31,13 @@ class ConfirmAndWithdrow extends StatelessWidget {
             cs: cs,
           ),
           const SizedBox(height: 14),
+          // Confirm / withdraw for myself or for a principal who delegated to
+          // me. The principal's own nomination is shown in its own card.
+          const ParticipationIdentitySelector(
+            action: DelegatedAction.confirm,
+            genericLabel: true,
+          ),
+          const RepresentedCandidacyCard(),
           Expanded(child: _buildVotersList(context)),
         ],
       ),

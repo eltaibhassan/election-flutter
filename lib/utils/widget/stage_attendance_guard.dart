@@ -15,6 +15,8 @@ class StageAttendanceGuard extends StatelessWidget {
     required this.builder,
     this.deniedByServer = false,
     this.onRefresh,
+    this.blockedAction,
+    this.blockedExtra,
   });
 
   final StageModel? stage;
@@ -23,6 +25,14 @@ class StageAttendanceGuard extends StatelessWidget {
   final WidgetBuilder builder;
   final Future<void> Function()? onRefresh;
 
+  /// Shown directly under the attendance message while access is blocked
+  /// (e.g. the "Delegate a Voter" button). It never replaces the message and
+  /// is not built when the stage is accessible.
+  final Widget? blockedAction;
+
+  /// Shown under the message card while blocked (delegation status).
+  final Widget? blockedExtra;
+
   @override
   Widget build(BuildContext context) {
     if (isAttendanceAccessBlocked(
@@ -30,16 +40,22 @@ class StageAttendanceGuard extends StatelessWidget {
       attendedStatus: attendedStatus,
       deniedByServer: deniedByServer,
     )) {
-      return _AttendanceRequiredAlert(onRefresh: onRefresh);
+      return _AttendanceRequiredAlert(
+        onRefresh: onRefresh,
+        action: blockedAction,
+        extra: blockedExtra,
+      );
     }
     return builder(context);
   }
 }
 
 class _AttendanceRequiredAlert extends StatelessWidget {
-  const _AttendanceRequiredAlert({this.onRefresh});
+  const _AttendanceRequiredAlert({this.onRefresh, this.action, this.extra});
 
   final Future<void> Function()? onRefresh;
+  final Widget? action;
+  final Widget? extra;
 
   @override
   Widget build(BuildContext context) {
@@ -111,6 +127,7 @@ class _AttendanceRequiredAlert extends StatelessWidget {
                     style: Theme.of(context).textTheme.bodyMedium
                         ?.copyWith(color: bodyColor, height: 1.5),
                   ),
+                  ?action,
                 ],
               ),
             ),
@@ -119,8 +136,19 @@ class _AttendanceRequiredAlert extends StatelessWidget {
       ),
     );
 
+    final extraWidget = extra == null
+        ? null
+        : Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+            child: extra,
+          );
     final refresh = onRefresh;
-    if (refresh == null) return alert;
+    if (refresh == null) {
+      if (extraWidget == null) return alert;
+      return SingleChildScrollView(
+        child: Column(children: [alert, extraWidget]),
+      );
+    }
 
     return RefreshIndicator(
       color: myPrimary,
@@ -132,6 +160,7 @@ class _AttendanceRequiredAlert extends StatelessWidget {
             height: MediaQuery.of(context).size.height * 0.7,
             child: alert,
           ),
+          ?extraWidget,
         ],
       ),
     );

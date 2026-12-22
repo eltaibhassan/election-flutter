@@ -1,3 +1,4 @@
+import 'package:election/models/delegation.dart';
 import 'package:election/models/voters.dart';
 
 int _asInt(dynamic v, [int fallback = 0]) =>
@@ -73,6 +74,16 @@ class ElectionSettingModel {
   final String voteCommonMessage;
   final String pollCommonMessage;
 
+  /// Delegation settings, exactly as stored (Unix milliseconds; 0 = not
+  /// configured, never "unlimited"). Older elections read as disabled / 0 / 0.
+  final bool enableDelegation;
+  final int delegationStartDate;
+  final int maxDelegationsPerVoter;
+
+  /// Voter specific, computed on the server: whether the "Delegate a Voter"
+  /// button may be shown right now.
+  final DelegationSnapshot delegation;
+
   ElectionSettingModel({
     this.stageAccess,
     required this.id,
@@ -93,6 +104,10 @@ class ElectionSettingModel {
     required this.showResultOnMobile,
     required this.voteCommonMessage,
     required this.pollCommonMessage,
+    this.enableDelegation = false,
+    this.delegationStartDate = 0,
+    this.maxDelegationsPerVoter = 0,
+    this.delegation = const DelegationSnapshot(),
   });
 
   factory ElectionSettingModel.fromJson(Map<String, dynamic> json) {
@@ -128,6 +143,10 @@ class ElectionSettingModel {
       showResultOnMobile: _asBool(json['showResultOnMobile'], false),
       voteCommonMessage: (json['voteCommonMessage'] ?? '').toString(),
       pollCommonMessage: (json['pollCommonMessage'] ?? '').toString(),
+      enableDelegation: _asBool(json['enableDelegation'], false),
+      delegationStartDate: _asInt(json['delegationStartDate']),
+      maxDelegationsPerVoter: _asInt(json['maxDelegationsPerVoter']),
+      delegation: DelegationSnapshot.fromJson(json['delegation']),
     );
   }
 
@@ -151,6 +170,9 @@ class ElectionSettingModel {
       'showResultOnMobile': showResultOnMobile,
       'voteCommonMessage': voteCommonMessage,
       'pollCommonMessage': pollCommonMessage,
+      'enableDelegation': enableDelegation,
+      'delegationStartDate': delegationStartDate,
+      'maxDelegationsPerVoter': maxDelegationsPerVoter,
     };
   }
 

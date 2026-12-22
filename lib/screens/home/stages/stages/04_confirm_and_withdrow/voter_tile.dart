@@ -1,3 +1,4 @@
+import 'package:election/controllers/delegation_controller.dart';
 import 'package:election/controllers/user_controller.dart';
 import 'package:election/controllers/voters_controller.dart';
 import 'package:election/models/voters.dart';
@@ -115,7 +116,11 @@ class _ContentSection extends StatelessWidget {
 }
 
 Widget _buildNominatedButton(BuildContext context, VotersModel voter) {
-  final himself = UserController.instance.userInfo.value?.id == voter.id;
+  // While acting for a principal, the signed-in voter's OWN confirm/withdraw
+  // buttons are hidden so the two identities can never be mixed up.
+  final himself =
+      UserController.instance.userInfo.value?.id == voter.id &&
+      DelegationController.instance.selectedDelegationId.value == null;
 
   if (voter.vCandidateStatus == VCandidateStatus.confirmed) {
     return Padding(

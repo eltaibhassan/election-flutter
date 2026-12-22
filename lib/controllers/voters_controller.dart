@@ -5,10 +5,12 @@ import 'package:dio/dio.dart' show CancelToken;
 import 'dart:async';
 
 import 'package:election/api.dart';
+import 'package:election/controllers/delegation_controller.dart';
 import 'package:election/controllers/election_setting_controller.dart';
 import 'package:election/controllers/user_controller.dart';
 import 'package:election/controllers/voiting.controller.dart';
 import 'package:election/models/voters.dart';
+import 'package:election/models/nomination_allowance.dart';
 import 'package:election/utils/function/pub_funtion.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
@@ -34,6 +36,13 @@ class VoterController extends GetxController {
   /// استجابة كاملة: _voters.value?.data و _voters.value?.meta
   final Rx<VotersResponse?> _voters = Rx<VotersResponse?>(null);
   VotersResponse? get voters => _voters.value;
+
+  NominationAllowance? get participationAllowance {
+    final id = DelegationController.instance.representedId(
+      UserController.instance.userInfo.value?.id,
+    );
+    return voters?.meta.participationAllowances[id];
+  }
 
   final RxBool _isSearching = false.obs;
   bool get isSearching => _isSearching.value; // ✅ يرجع bool عادي
@@ -213,11 +222,40 @@ class VoterController extends GetxController {
     );
   }
 
+  /// Confirms or withdraws the nomination of the principal the voter acts for
+  /// (through an approved, currently usable delegation). Only the principal's
+  /// own record is named; the server derives it from the delegation again.
+  Future<void> actOnRepresentedCandidacy({required String status}) async {
+    final delegation = DelegationController.instance;
+    final principal = delegation.selectedDelegation;
+    if (principal == null || !principal.usable) {
+      buildSnackError(
+        desc: (delegation.blockedReasonKey ?? 'delegation_not_usable').tr,
+      );
+      return;
+    }
+    if (status == 'Confirmed' &&
+        ElectionSettingController.instance.electionSettings?.cvRequired ==
+            true &&
+        !principal.candidacy.hasCv) {
+      buildSnackError(desc: 'cv_required'.tr);
+      return;
+    }
+    await updateVotersApi(
+      fieldToUpdate: {
+        '_id': principal.principalId,
+        'vCandidateStatus': status,
+        ...delegation.delegationFields,
+      },
+    );
+  }
+
   Future<void> updateVotersApi({
     required Map<String, dynamic> fieldToUpdate,
   }) async {
     if (isUpdating.value) return;
     final epoch = SessionEpoch.value;
+    final delegated = fieldToUpdate.containsKey('delegationId');
     try {
       isUpdating.value = true;
       await Api.patchApi(path: Paths.voters, data: fieldToUpdate);
@@ -225,12 +263,72 @@ class VoterController extends GetxController {
       if (epoch == SessionEpoch.value) Api.showApiError(e);
     } finally {
       if (epoch == SessionEpoch.value) {
+        // A delegated act changes what the delegation can still do (and a
+        // refusal may mean attendance changed): revalidate it from the server.
+        if (delegated) unawaited(DelegationController.instance.fetch());
         await getVoters();
         if (epoch == SessionEpoch.value) {
           await UserController.instance.getUserProfile(force: true);
           if (epoch == SessionEpoch.value) isUpdating.value = false;
         }
       }
+    }
+  }
+
+  /// Delegated ballot. The proxy's own `voteStatus` is not the right
+  /// authority here (the entitlement being used is the principal's), so the
+  /// outcome is never inferred from it. The server is idempotent per
+  /// represented voter, which makes a retry after an unknown outcome safe:
+  /// it answers ALREADY_VOTED if the first attempt was recorded.
+  Future<VoteSubmitOutcome> _submitDelegatedVote(
+    Map<String, dynamic> data,
+    String delegationId,
+  ) async {
+    final delegation = DelegationController.instance;
+    final principal = delegation.selectedDelegation;
+    if (principal == null || principal.id != delegationId) {
+      buildSnackError(desc: 'delegation_not_usable'.tr);
+      return VoteSubmitOutcome.rejected;
+    }
+    // Not usable right now (for example the principal is present): never sent.
+    if (!principal.usable) {
+      buildSnackError(
+        desc: (delegation.blockedReasonKey ?? 'delegation_not_usable').tr,
+      );
+      return VoteSubmitOutcome.rejected;
+    }
+    isUpdating.value = true;
+    final epoch = SessionEpoch.value;
+    try {
+      await Api.postApi(path: Paths.voting, data: data);
+      if (epoch != SessionEpoch.value) return VoteSubmitOutcome.ignored;
+      selectedVoters.clear();
+      delegation.selectIdentity(null);
+      buildSnackSuccess(
+        desc: 'vote_submitted_on_behalf_of'.trParams({
+          'name': principal.principalName,
+        }),
+      );
+      unawaited(delegation.fetch());
+      return VoteSubmitOutcome.recorded;
+    } catch (e) {
+      if (epoch != SessionEpoch.value) return VoteSubmitOutcome.ignored;
+      final ex = Api.toApiException(e);
+      if (ex.message == 'ALREADY_VOTED' ||
+          ex.message == 'you_have_already_voted') {
+        selectedVoters.clear();
+        Api.showApiError(ex);
+        return VoteSubmitOutcome.alreadyVoted;
+      }
+      if (ex.indeterminate) {
+        buildSnackError(desc: 'vote_status_unknown'.tr);
+        return VoteSubmitOutcome.unknown;
+      }
+      unawaited(delegation.fetch());
+      Api.showApiError(ex);
+      return VoteSubmitOutcome.rejected;
+    } finally {
+      if (epoch == SessionEpoch.value) isUpdating.value = false;
     }
   }
 
@@ -245,6 +343,11 @@ class VoterController extends GetxController {
     required Map<String, dynamic> data,
   }) async {
     if (isUpdating.value) return VoteSubmitOutcome.ignored;
+    // `delegationId` present: the ballot is cast for a principal who
+    // delegated to the signed-in voter. The represented voter is derived by
+    // the server from the delegation; the client never names it.
+    final delegationId = data['delegationId'] as String?;
+    if (delegationId != null) return _submitDelegatedVote(data, delegationId);
     if (UserController.instance.userInfo.value?.voteStatus ==
         VoteStatus.voted) {
       buildSnackError(desc: 'you_have_already_voted'.tr);

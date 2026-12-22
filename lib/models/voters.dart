@@ -1,5 +1,6 @@
 // voter_model.dart
 import 'package:election/utils/function/bio_text.dart';
+import 'package:election/models/nomination_allowance.dart';
 
 /// Pagination meta: { page, limit, total, pages }
 class VotersMeta {
@@ -7,12 +8,14 @@ class VotersMeta {
   final int limit;
   final int total;
   final int pages;
+  final Map<String, NominationAllowance> participationAllowances;
 
   VotersMeta({
     required this.page,
     required this.limit,
     required this.total,
     required this.pages,
+    this.participationAllowances = const {},
   });
 
   factory VotersMeta.fromJson(Map<String, dynamic> json) {
@@ -21,6 +24,16 @@ class VotersMeta {
       limit: (json['limit'] as num?)?.toInt() ?? 20,
       total: (json['total'] as num?)?.toInt() ?? 0,
       pages: (json['pages'] as num?)?.toInt() ?? 1,
+      participationAllowances:
+          (json['participationAllowances'] as Map<String, dynamic>? ?? const {})
+              .map(
+                (id, value) => MapEntry(
+                  id,
+                  NominationAllowance.fromJson(
+                    Map<String, dynamic>.from(value as Map),
+                  ),
+                ),
+              ),
     );
   }
 
@@ -29,6 +42,9 @@ class VotersMeta {
     'limit': limit,
     'total': total,
     'pages': pages,
+    'participationAllowances': participationAllowances.map(
+      (id, value) => MapEntry(id, value.toJson()),
+    ),
   };
 }
 

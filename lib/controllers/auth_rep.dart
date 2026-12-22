@@ -9,6 +9,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:awesome_notifications/awesome_notifications.dart';
 import 'package:election/controllers/election_setting_controller.dart';
 import 'package:election/controllers/advertise_controller.dart';
+import 'package:election/controllers/delegation_controller.dart';
 import 'package:election/controllers/image_controller.dart';
 import 'package:election/controllers/root_controller.dart';
 import 'package:election/controllers/otp_controllers.dart';
@@ -121,6 +122,11 @@ class AuthenController extends GetxController {
     }
     if (Get.isRegistered<AdvertiseController>()) {
       AdvertiseController.instance.resetSession();
+    }
+    // Delegations and the chosen participation identity never survive a
+    // logout or an account switch.
+    if (Get.isRegistered<DelegationController>()) {
+      DelegationController.instance.resetSession();
     }
     if (Get.isRegistered<WelcomeController>()) {
       WelcomeController.instance.currentIndex.value = 0;

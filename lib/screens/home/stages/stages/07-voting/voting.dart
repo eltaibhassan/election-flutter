@@ -1,5 +1,7 @@
 import 'package:election/utils/widget/api_failure.dart';
+import 'package:election/controllers/delegation_controller.dart';
 import 'package:election/controllers/election_setting_controller.dart';
+import 'package:election/screens/delegations/vote_identity_selector.dart';
 import 'package:election/controllers/user_controller.dart';
 import 'package:election/controllers/voters_controller.dart';
 import 'package:election/models/voters.dart';
@@ -32,9 +34,14 @@ class Voting extends StatelessWidget {
             cs: cs,
             child: Obx(() {
               final selectedVoters = VoterController.instance.selectedVoters;
+              final delegation = DelegationController.instance;
+              final onBehalf = delegation.selectedDelegationId.value != null;
+              final represented = delegation.selectedDelegation;
+              // The voter's own ballot status only matters for their own vote.
               final hasVoted =
+                  !onBehalf &&
                   UserController.instance.userInfo.value?.voteStatus ==
-                  VoteStatus.voted;
+                      VoteStatus.voted;
               final voteCount =
                   ElectionSettingController
                       .instance
@@ -50,9 +57,19 @@ class Voting extends StatelessWidget {
               final title = selectedVoters.length == voteCount
                   ? 'submit_votes'.tr
                   : 'alert'.tr;
-              final message = selectedVoters.length < voteCount
+              final baseMessage = selectedVoters.length < voteCount
                   ? '${"your_selection".tr} ${selectedVoters.length} ${"candidate".tr}  ${"you_must_choose".tr} $voteCount ${"cannot_undo_your_vote".tr}'
                   : '${"are_you_sure_you_want_to_submit_your_votes".tr} ${"cannot_undo_your_vote".tr}';
+              // The represented voter is named in the confirmation itself.
+              final message = represented == null
+                  ? baseMessage
+                  : '${'delegation_confirm_vote_for'.trParams({'name': represented.principalName})}\n\n$baseMessage';
+              if (onBehalf && (represented == null || delegation.blocked)) {
+                // The chosen delegation vanished or is not usable right now (for
+                // example the principal is present): nothing can be submitted and the
+                // selector says why. The voter must choose again.
+                return const SizedBox.shrink();
+              }
               return VoterController.instance.selectedVoters.isNotEmpty
                   ? MyElevatedButton(
                       vpadding: 4,
@@ -69,6 +86,7 @@ class Voting extends StatelessWidget {
                                 await VoterController.instance.submitVoting(
                                   data: {
                                     "candidateIds": selectedVoters.toList(),
+                                    ...delegation.delegationFields,
                                   },
                                 );
                               },
@@ -84,6 +102,7 @@ class Voting extends StatelessWidget {
             }),
           ),
           const SizedBox(height: 14),
+          const VoteIdentitySelector(),
           Expanded(child: _buildVotersList(context)),
         ],
       ),

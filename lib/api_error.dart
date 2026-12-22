@@ -163,6 +163,29 @@ const codeMessageKeys = <String, String>{
   'RESULTS_NOT_PUBLISHED': 'results_not_published',
   'APP_CHECK_REQUIRED': 'app_check_failed',
   'APP_CHECK_INVALID': 'app_check_failed',
+  // Delegations (election-backend `_core/delegation-rules.ts`).
+  'DELEGATION_DISABLED': 'delegation_disabled',
+  'DELEGATION_NOT_STARTED': 'delegation_not_started',
+  'DELEGATION_NOT_CONFIGURED': 'delegation_not_configured',
+  'DELEGATION_STAGE_NOT_APPLICABLE': 'delegation_stage_not_applicable',
+  'DELEGATION_PRINCIPAL_PRESENT': 'delegation_principal_present',
+  'DELEGATION_PRINCIPAL_NOT_ELIGIBLE': 'delegation_principal_not_eligible',
+  'DELEGATION_PROXY_INVALID': 'delegation_proxy_invalid',
+  'DELEGATION_PHONE_INVALID': 'delegation_phone_invalid',
+  'DELEGATION_SELF_NOT_ALLOWED': 'delegation_self_not_allowed',
+  'DELEGATION_CIRCULAR': 'delegation_circular',
+  'DELEGATION_SUB_DELEGATION_NOT_ALLOWED':
+      'delegation_sub_delegation_not_allowed',
+  'DELEGATION_ALREADY_ACTIVE': 'delegation_already_active',
+  'DELEGATION_DOCUMENT_INVALID': 'delegation_document_invalid',
+  'DELEGATION_NOT_FOUND': 'delegation_not_found',
+  'DELEGATION_INVALID_TRANSITION': 'delegation_invalid_transition',
+  'DELEGATION_LIMIT_REACHED': 'delegation_limit_reached',
+  'DELEGATION_REASON_REQUIRED': 'delegation_reason_required',
+  'DELEGATION_NOT_USABLE': 'delegation_not_usable',
+  'DELEGATION_PROXY_NOT_ATTENDED': 'delegation_proxy_not_attended',
+  'DELEGATION_NOT_REQUIRED': 'delegation_not_required',
+  'DELEGATION_ACTION_NOT_SUPPORTED': 'delegation_action_not_supported',
 };
 
 /// Message keys that mean "the account cannot use the app" (not a transient

@@ -2,6 +2,7 @@
 import 'dart:async';
 
 import 'package:election/api.dart';
+import 'package:election/controllers/delegation_controller.dart';
 import 'package:election/controllers/user_controller.dart';
 import 'package:election/controllers/voters_controller.dart';
 import 'package:election/controllers/voiting.controller.dart';
@@ -146,6 +147,17 @@ class ElectionSettingController extends GetxController
             if (Get.isRegistered<VoitingController>()) {
               VoitingController.instance.resetSession();
             }
+            // A different election: no principal or identity may carry over.
+            if (previous.id != next.id &&
+                Get.isRegistered<DelegationController>()) {
+              DelegationController.instance.resetSession();
+            }
+          }
+          // Delegation status follows the same cadence as the settings, so an
+          // approval, rejection or revocation shows up without a manual refresh.
+          if (next.delegation.enabled &&
+              Get.isRegistered<DelegationController>()) {
+            unawaited(DelegationController.instance.fetch());
           }
           _accessRefresh ??= Timer.periodic(const Duration(seconds: 15), (_) {
             if (WidgetsBinding.instance.lifecycleState ==

@@ -1,7 +1,9 @@
 import 'package:election/utils/widget/api_failure.dart';
 // ignore_for_file: avoid_print
 import 'package:election/controllers/election_setting_controller.dart';
+import 'package:election/controllers/delegation_controller.dart';
 import 'package:election/controllers/upgrader.dart';
+import 'package:election/screens/delegations/delegation_section.dart';
 import 'package:election/controllers/user_controller.dart';
 import 'package:election/controllers/voters_controller.dart';
 import 'package:election/models/election_setting.dart';
@@ -83,14 +85,27 @@ class _ElectionMainState extends State<ElectionMain> {
     }
     final stage = controller.currentStage;
 
+    final delegation = DelegationController.instance;
+    final delegationEnabled =
+        controller.electionSettings?.delegation.enabled ?? false;
     return StageAttendanceGuard(
       stage: stage,
       attendedStatus: controller.currentAttendance,
       deniedByServer: controller.attendanceDenied.value,
       onRefresh: VoterController.instance.refreshApp,
+      // Under the "Attendance Required" message only: the server snapshot
+      // decides (enabled, started, attendance-required stage, voter absent).
+      blockedAction: delegation.canRequest ? const DelegateVoterButton() : null,
+      blockedExtra: delegationEnabled ? const DelegationsSection() : null,
       builder: (_) => stage == null
           ? BlankScreen(subTitle: "no_stage_found".tr)
-          : buildStage(stage),
+          : Column(
+              children: [
+                // A present principal with an approved delegation is told it is paused.
+                if (delegationEnabled) const DelegationPausedNotice(),
+                Expanded(child: buildStage(stage)),
+              ],
+            ),
     );
   }
 

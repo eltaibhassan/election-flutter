@@ -1,7 +1,8 @@
-import 'package:election/controllers/election_setting_controller.dart';
+import 'package:election/controllers/delegation_controller.dart';
 import 'package:election/controllers/user_controller.dart';
 import 'package:election/controllers/voters_controller.dart';
 import 'package:election/models/voters.dart';
+import 'package:election/screens/delegations/participation_identity.dart';
 import 'package:election/screens/home/stages/stages/widget/confirm_request.dart';
 import 'package:election/screens/home/stages/stages/widget/candidate_details_screen.dart';
 import 'package:election/screens/home/stages/stages/widget/name_status.dart';
@@ -131,10 +132,13 @@ class _ContentSection extends StatelessWidget {
     if (voter.nominatedBy != null) {
       return Padding(
         padding: const EdgeInsets.only(bottom: 3),
-        child: TitleAndStatus(
-          name: '${'from'.tr} (${voter.nominatedBy?.fullName ?? ''})',
-          statusText: '${'nominated_by'.tr} ',
-          statusColor: const Color.fromARGB(255, 51, 156, 53),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: TitleAndStatus(
+            name: '${'from'.tr} (${voter.nominatedBy?.fullName ?? ''})',
+            statusText: '${'nominated_by'.tr} ',
+            statusColor: const Color.fromARGB(255, 51, 156, 53),
+          ),
         ),
       );
     }
@@ -145,69 +149,66 @@ class _ContentSection extends StatelessWidget {
     if (voter.secondedBy != null) {
       return Padding(
         padding: const EdgeInsets.only(bottom: 0),
-        child: TitleAndStatus(
-          name: '${'from'.tr} (${voter.secondedBy?.fullName ?? ''})',
-          statusText: '${'seconded_by'.tr} ',
-          statusColor: const Color.fromARGB(255, 7, 106, 11),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: TitleAndStatus(
+            name: '${'from'.tr} (${voter.secondedBy?.fullName ?? ''})',
+            statusText: '${'seconded_by'.tr} ',
+            statusColor: const Color.fromARGB(255, 7, 106, 11),
+          ),
         ),
       );
     }
     return SizedBox.shrink();
   }
 
+  /// Whom the nomination or endorsement is made for: the principal of the
+  /// chosen delegation, otherwise the signed-in voter. Every limit below
+  /// applies to THAT voter, never to the authenticated proxy.
+  String? get _actingId => DelegationController.instance.representedId(
+    UserController.instance.userInfo.value?.id,
+  );
+
   bool disableNominated() {
+    if (DelegationController.instance.blocked) return true;
     if (voter.canbeCandidate == false) {
       return true;
     }
-    final allowedCount =
-        ElectionSettingController.instance.electionSettings?.voteCount ?? 0;
-    final nominatedCount =
-        VoterController.instance.voters?.data
-            .where(
-              (voter) =>
-                  voter.nominatedBy?.id ==
-                  UserController.instance.userInfo.value?.id,
-            )
-            .length ??
+    return (VoterController.instance.participationAllowance?.remainingCount ??
+            0) ==
         0;
-    if (nominatedCount >= allowedCount) {
-      return true;
-    }
-    return false;
   }
 
   bool disableSeconded() {
-    final himself = voter.id == UserController.instance.userInfo.value?.id;
-    final allowedCount =
-        ElectionSettingController.instance.electionSettings?.voteCount ?? 0;
+    if (DelegationController.instance.blocked) return true;
+    final himself = voter.id == _actingId;
     if (himself) {
       return true;
     }
     final heNominatedHim =
-        voter.nominatedBy != null &&
-        voter.nominatedBy?.id == UserController.instance.userInfo.value?.id;
+        voter.nominatedBy != null && voter.nominatedBy?.id == _actingId;
     if (heNominatedHim) {
       return true;
     }
-    final nominatedCount =
-        VoterController.instance.voters?.data
-            .where(
-              (voter) =>
-                  voter.secondedBy?.id ==
-                  UserController.instance.userInfo.value?.id,
-            )
-            .length ??
+    return (VoterController.instance.participationAllowance?.remainingCount ??
+            0) ==
         0;
-    if (nominatedCount >= allowedCount) {
-      return true;
-    }
-    return false;
   }
 
   Widget _buildNominatedOrSecondedButton(
     BuildContext context,
     VotersModel voter,
   ) {
+    // Reactive: attendance or delegation changes re-evaluate every button.
+    return Obx(() {
+      DelegationController.instance.selectedDelegationId.value;
+      DelegationController.instance.data.value;
+      return _actionButton(context, voter);
+    });
+  }
+
+  Widget _actionButton(BuildContext context, VotersModel voter) {
+    final delegation = DelegationController.instance;
     if (voter.nominatedBy == null) {
       return MyElevatedButton(
         lable: 'nominate'.tr,
@@ -220,13 +221,18 @@ class _ContentSection extends StatelessWidget {
                   builder: (_) {
                     return ConfirmRequest(
                       title: 'nominate'.tr,
-                      content: 'do_you_want_nominated_this_candidate'.tr,
+                      content: withDelegatedSummary(
+                        DelegatedAction.nominate,
+                        'do_you_want_nominated_this_candidate'.tr,
+                      ),
                       onPressed: () async {
                         try {
                           Map<String, dynamic> fieldToUpdate = {
                             "_id": voter.id,
-                            "nominatedBy": voter.id,
+                            // Direct: unchanged. Delegated: the principal.
+                            "nominatedBy": _actingId,
                             "vCandidateStatus": CandidateStatus.nominated,
+                            ...delegation.delegationFields,
                           };
                           await VoterController.instance.updateVotersApi(
                             fieldToUpdate: fieldToUpdate,
@@ -251,12 +257,16 @@ class _ContentSection extends StatelessWidget {
                   builder: (_) {
                     return ConfirmRequest(
                       title: 'second'.tr,
-                      content: 'do_you_want_second_this_candidate'.tr,
+                      content: withDelegatedSummary(
+                        DelegatedAction.endorse,
+                        'do_you_want_second_this_candidate'.tr,
+                      ),
                       onPressed: () async {
                         Map<String, dynamic> fieldToUpdate = {
                           "_id": voter.id,
-                          "secondedBy": voter.id,
+                          "secondedBy": _actingId,
                           "vCandidateStatus": CandidateStatus.seconded,
+                          ...delegation.delegationFields,
                         };
                         await VoterController.instance.updateVotersApi(
                           fieldToUpdate: fieldToUpdate,

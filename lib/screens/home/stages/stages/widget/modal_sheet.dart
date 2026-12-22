@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart' as dio;
 import 'package:election/api.dart';
+import 'package:election/controllers/delegation_controller.dart';
 import 'package:election/controllers/image_controller.dart';
 import 'package:election/models/appeal.dart';
+import 'package:election/screens/delegations/participation_identity.dart';
 import 'package:election/screens/home/stages/stages/widget/new_feature_image.dart';
 import 'package:election/utils/function/pub_funtion.dart';
 import 'package:election/utils/function/validator.dart';
@@ -102,13 +106,28 @@ class _AppealBottomSheetState extends State<AppealBottomSheet> {
       //   'attachments': fileUrls,
       // };
 
-      final res = await Api.postApi(path: Paths.appeal, data: appeal.toJson());
+      // The represented voter is derived by the server from the delegation;
+      // nothing is sent for "myself" or for an identity that is not usable.
+      final delegation = DelegationController.instance;
+      if (delegation.blocked) {
+        buildSnackError(
+          desc: (delegation.blockedReasonKey ?? 'delegation_not_usable').tr,
+        );
+        return;
+      }
+      final res = await Api.postApi(
+        path: Paths.appeal,
+        data: {...appeal.toJson(), ...delegation.delegationFields},
+      );
 
       if (!mounted || epoch != SessionEpoch.value) return;
 
       if (res.data is Map && res.data['ok'] == true) {
         PackageInfoController.instance.clearImages();
         _textCtrl.clear();
+        if (delegation.selectedDelegation != null) {
+          unawaited(delegation.fetch());
+        }
         Get.back();
         buildSnackSuccess(desc: "appeal_sent_successfully".tr);
         return;
@@ -166,6 +185,11 @@ class _AppealBottomSheetState extends State<AppealBottomSheet> {
                   ],
                 ),
                 const SizedBox(height: 12),
+                // File for myself or for a principal who delegated to me. The
+                // choice belongs to this sheet and is cleared when it closes.
+                const ParticipationIdentitySelector(
+                  action: DelegatedAction.appeal,
+                ),
                 MyInputTextFeild(
                   focus: true,
                   controller: _textCtrl,
@@ -190,6 +214,7 @@ class _AppealBottomSheetState extends State<AppealBottomSheet> {
                   ),
                 ),
                 const SizedBox(height: 16),
+                const DelegatedActionBanner(action: DelegatedAction.appeal),
                 SizedBox(
                   width: double.infinity,
                   child: _isSubmitting
@@ -204,7 +229,15 @@ class _AppealBottomSheetState extends State<AppealBottomSheet> {
                             ),
                           ),
                         )
-                      : MyElevatedButton(onPressed: _submit, lable: "save".tr),
+                      : Obx(
+                          () => MyElevatedButton(
+                            // An unusable delegated identity can never be submitted.
+                            onPressed: DelegationController.instance.blocked
+                                ? null
+                                : _submit,
+                            lable: "save".tr,
+                          ),
+                        ),
                 ),
                 const SizedBox(height: 24),
               ],

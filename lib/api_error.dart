@@ -434,6 +434,12 @@ ParsedApiError parseDioException(DioException error) {
 
 bool isSafeToRetry(String method, String path) {
   final verb = method.toUpperCase();
+  // The legacy profile GET can register a device. It has no replay contract.
+  final uri = Uri.tryParse(path);
+  if (uri?.path.replaceAll(RegExp(r'/+$'), '') == '/api/appapi/user' &&
+      uri!.queryParameters.containsKey('deviceToken')) {
+    return false;
+  }
   if (path.contains('/voting') && verb != 'GET') return false;
   return verb == 'GET' || verb == 'HEAD';
 }

@@ -20,6 +20,7 @@ Dio createApiClient({
   const epochKey = 'sessionEpoch';
   const refreshedKey = 'retriedAfterTokenRefresh';
   const appCheckRefreshedKey = 'retriedAfterAppCheckRefresh';
+  const appCheckForcedKey = 'forceAppCheckRefresh';
   final origin = Uri.parse(baseUrl).origin;
   final client = Dio(
     BaseOptions(
@@ -74,7 +75,7 @@ Dio createApiClient({
             String? appCheck;
             try {
               appCheck = await appCheckTokenProvider(
-                options.extra[appCheckRefreshedKey] == true,
+                options.extra[appCheckForcedKey] == true,
               );
             } catch (_) {
               appCheck = null; // never blocks the request
@@ -150,13 +151,14 @@ Dio createApiClient({
         final appCheckRejected =
             code == 'APP_CHECK_REQUIRED' || code == 'APP_CHECK_INVALID';
         if (appCheckRejected) {
-          // Enforcement is the backend's decision: retry a safe read once with
-          // a freshly attested token, never a write, and never without App
-          // Check. An ID-token refresh cannot fix an attestation failure.
+          // Retry a safe read once; only INVALID justifies forced attestation.
+          // Missing-token acquisition keeps its cooldown and the backend decides
+          // acceptance. An ID-token refresh cannot fix an attestation failure.
           if (appCheckTokenProvider != null &&
               req.extra[appCheckRefreshedKey] != true &&
-              isSafeToRetry(req.method, req.path)) {
+              isSafeToRetry(req.method, req.uri.toString())) {
             req.extra[appCheckRefreshedKey] = true;
+            req.extra[appCheckForcedKey] = code == 'APP_CHECK_INVALID';
             try {
               return handler.resolve(await client.fetch(req));
             } on DioException catch (retryError) {
@@ -169,7 +171,7 @@ Dio createApiClient({
         if (error.response?.statusCode == 401 &&
             req.extra[refreshedKey] != true &&
             isAuthenticated() &&
-            isSafeToRetry(req.method, req.path)) {
+            isSafeToRetry(req.method, req.uri.toString())) {
           req.extra[refreshedKey] = true;
           try {
             return handler.resolve(await client.fetch(req));

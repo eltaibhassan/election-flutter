@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:election/api.dart';
@@ -39,10 +40,36 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('FBA-005 App Check providers', () {
-    test('release and profile builds never select a debug provider', () {
-      final release = appCheckProvidersFor(debugBuild: false);
-      expect(release.android, isA<AndroidPlayIntegrityProvider>());
-      expect(release.apple, isA<AppleDeviceCheckProvider>());
+    for (final mode in ['release', 'profile']) {
+      test('$mode uses Play Integrity and App Attest', () {
+        final providers = appCheckProvidersFor(debugBuild: false);
+        expect(providers.android, isA<AndroidPlayIntegrityProvider>());
+        expect(providers.apple, isA<AppleAppAttestProvider>());
+      });
+    }
+
+    test('all native configurations use the production App Attest entitlement and preserve push', () {
+      final entitlement = File('ios/Runner/Runner.entitlements')
+          .readAsStringSync();
+      expect(
+        entitlement,
+        contains(
+          '<key>com.apple.developer.devicecheck.appattest-environment</key>\n\t<string>production</string>',
+        ),
+      );
+      expect(
+        entitlement,
+        contains('<key>aps-environment</key>\n\t<string>development</string>'),
+      );
+      final project = File('ios/Runner.xcodeproj/project.pbxproj')
+          .readAsStringSync();
+      expect(
+        RegExp('CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;')
+            .allMatches(project),
+        hasLength(3),
+      );
+      expect(project, contains('com.apple.AppAttest = {'));
+      expect(project, contains('IPHONEOS_DEPLOYMENT_TARGET = 15.0;'));
     });
 
     test('debug builds use debug providers without a compiled-in token', () {
@@ -181,6 +208,29 @@ void main() {
       final res = await client().get(Paths.user);
       expect(res.statusCode, 200);
       expect(appCheckRequests, [false, true]);
+      expect(idTokenRequests, everyElement(isFalse));
+    });
+
+    test('missing attestation recovery respects unforced cooldown', () async {
+      adapter.respond = (_) =>
+          denied(401, 'APP_CHECK_REQUIRED', 'unauthorized');
+      await expectLater(
+        client().get(Paths.voters),
+        throwsA(isA<DioException>()),
+      );
+      expect(adapter.requests, hasLength(2));
+      expect(appCheckRequests, [false, false]);
+      expect(idTokenRequests, everyElement(isFalse));
+    });
+
+    test('legacy device-registration GET is never replayed', () async {
+      adapter.respond = (_) => denied(401, 'APP_CHECK_INVALID', 'unauthorized');
+      await expectLater(
+        client().get(Paths.user, queryParameters: {'deviceToken': 'synthetic'}),
+        throwsA(isA<DioException>()),
+      );
+      expect(adapter.requests, hasLength(1));
+      expect(appCheckRequests, [false]);
       expect(idTokenRequests, everyElement(isFalse));
     });
 

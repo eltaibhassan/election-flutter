@@ -19,9 +19,7 @@ appCheckProvidersFor({required bool debugBuild}) => debugBuild
     ? (android: const AndroidDebugProvider(), apple: const AppleDebugProvider())
     : (
         android: const AndroidPlayIntegrityProvider(),
-        // App Attest needs the App Attest entitlement and an App ID capability
-        // first (an external configuration step). DeviceCheck works without it.
-        apple: const AppleDeviceCheckProvider(),
+        apple: const AppleAppAttestProvider(),
       );
 
 /// Supplies App Check tokens for requests to the Intikhab API.

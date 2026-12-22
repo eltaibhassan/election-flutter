@@ -193,6 +193,7 @@ String vVoteStatusToJson(VoteStatus v) {
 const String kNoBioPlaceholder = 'لا يوجد وصف';
 
 class VotersModel {
+  final String electionId;
   final String id;
   final String fullName;
   final String photoURL;
@@ -207,6 +208,7 @@ class VotersModel {
   final bool canbeCandidate;
 
   VotersModel({
+    this.electionId = '',
     required this.id,
     required this.fullName,
     required this.photoURL,
@@ -223,6 +225,7 @@ class VotersModel {
 
   factory VotersModel.fromJson(Map<String, dynamic> json) {
     return VotersModel(
+      electionId: (json['electionId'] ?? '').toString(),
       id: (json['_id'] ?? '').toString(),
       fullName: (json['fullName'] ?? '').toString(),
       photoURL: (json['photoURL'] ?? json['photo'] ?? '').toString(),
@@ -288,6 +291,7 @@ class VotersModel {
     int? updatedAt,
   }) {
     return VotersModel(
+      electionId: electionId,
       id: id ?? this.id,
       fullName: fullName ?? this.fullName,
       photoURL: photoURL ?? this.photoURL,

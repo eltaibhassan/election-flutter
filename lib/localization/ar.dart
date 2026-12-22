@@ -1,4 +1,7 @@
 Map<String, String> arabic = {
+  'selection_changed_review':
+      'تغيرت بيانات الانتخابات. راجع المرشحين المحددين قبل إرسال صوتك.',
+  'reviewed_selection': 'راجعت اختياراتي',
   "electoral_progress_nomination": "الترشيحات والتثنيات",
   "electoral_progress_voting": "اختيارات التصويت",
   "electoral_progress_count": "@used من @max",

@@ -1,3 +1,4 @@
+import 'package:election/controllers/realtime_controller.dart';
 import 'package:election/controllers/advertise_controller.dart';
 import 'package:election/controllers/auth_rep.dart';
 import 'package:election/controllers/connect_controller.dart';
@@ -43,5 +44,6 @@ class DependencyInjection {
       ElectoralProfileController(),
       permanent: true,
     );
+    Get.put<RealtimeController>(RealtimeController(), permanent: true);
   }
 }

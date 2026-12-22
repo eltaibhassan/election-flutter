@@ -1,3 +1,5 @@
+import 'package:election/realtime/state.dart';
+
 // ignore_for_file: avoid_print
 import 'dart:async';
 
@@ -44,7 +46,9 @@ class ElectionSettingController extends GetxController
   final attendanceDenied = false.obs;
   final errorKey = RxnString();
   Timer? _accessRefresh;
+  Timer? _stageBoundary;
   bool _fetching = false;
+  Completer<void>? _fetchSettled;
   int _requestGeneration = 0;
   int _accessVersion = 0;
 
@@ -82,6 +86,7 @@ class ElectionSettingController extends GetxController
 
   @override
   void onClose() {
+    _stageBoundary?.cancel();
     _accessRefresh?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     if (Api.onAttendanceRequired == markAttendanceDenied) {
@@ -99,7 +104,10 @@ class ElectionSettingController extends GetxController
   void resetSession() {
     _accessVersion++;
     _requestGeneration++;
+    if (_fetchSettled?.isCompleted == false) _fetchSettled!.complete();
+    _fetchSettled = null;
     _fetching = false;
+    _stageBoundary?.cancel();
     _accessRefresh?.cancel();
     _accessRefresh = null;
     attendanceDenied.value = false;
@@ -108,9 +116,39 @@ class ElectionSettingController extends GetxController
     errorKey.value = null;
   }
 
+  void _scheduleStageBoundary(ElectionSettingModel settings) {
+    _stageBoundary?.cancel();
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final times = [
+      settings.loginStartDate,
+      settings.loginEndDate,
+      ...settings.stages.expand((stage) => [stage.startDate, stage.endDate]),
+    ].where((time) => time >= now).toList()..sort();
+    if (times.isNotEmpty) {
+      _stageBoundary = Timer(
+        Duration(milliseconds: times.first - now + 100),
+        () {
+          if (WidgetsBinding.instance.lifecycleState ==
+              AppLifecycleState.resumed) {
+            unawaited(getElectionSettings());
+          }
+        },
+      );
+    }
+  }
+
+  /// An event must observe a snapshot started after it, even if an older read is pending.
+  Future<bool> refreshForRealtime() async {
+    final epoch = SessionEpoch.value;
+    await _fetchSettled?.future;
+    if (epoch != SessionEpoch.value) return false;
+    return getElectionSettings();
+  }
+
   Future<bool> getElectionSettings() async {
     if (_fetching) return false;
     _fetching = true;
+    final settled = _fetchSettled = Completer<void>();
     final requestGeneration = ++_requestGeneration;
     final epoch = SessionEpoch.value;
     final accessVersion = _accessVersion;
@@ -140,7 +178,11 @@ class ElectionSettingController extends GetxController
                   previous.stageAccess?.stage?.name !=
                       next.stageAccess?.stage?.name)) {
             if (Get.isRegistered<VoterController>()) {
-              VoterController.instance.resetSession();
+              if (previous.id != next.id) {
+                VoterController.instance.resetSession();
+              } else {
+                VoterController.instance.invalidateStageData();
+              }
               if (!attendanceBlocked && currentStage != null) {
                 unawaited(VoterController.instance.getVoters());
               }
@@ -164,9 +206,13 @@ class ElectionSettingController extends GetxController
               Get.isRegistered<DelegationController>()) {
             unawaited(DelegationController.instance.fetch());
           }
+          _scheduleStageBoundary(next);
           _accessRefresh ??= Timer.periodic(const Duration(seconds: 15), (_) {
             if (WidgetsBinding.instance.lifecycleState ==
-                AppLifecycleState.resumed) {
+                    AppLifecycleState.resumed &&
+                (!RealtimeStatus.connected ||
+                    DateTime.now().millisecondsSinceEpoch - _receivedAt >=
+                        60000)) {
               unawaited(getElectionSettings());
             }
           });
@@ -183,6 +229,7 @@ class ElectionSettingController extends GetxController
       }
       return false;
     } finally {
+      if (!settled.isCompleted) settled.complete();
       if (requestGeneration == _requestGeneration) {
         _fetching = false;
         _isLoading.value = false;

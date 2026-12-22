@@ -30,6 +30,7 @@ class Paths {
   static const polls = '/api/appapi/polls/';
   static const pollresponse = '/api/appapi/pollresponse/';
   static const device = '/api/appapi/device/';
+  static const realtime = '/api/appapi/realtime/';
   static const delegations = '/api/appapi/delegations/';
 }
 
@@ -123,6 +124,17 @@ class Api {
     isAuthenticated: () => AuthenController.instance.isLoggedIn,
     appCheckTokenProvider: (force) =>
         AppCheckTokens.instance.token(forceRefresh: force),
+  );
+
+  static Future<dio.Response<dio.ResponseBody>> openRealtime(
+    dio.CancelToken cancel,
+  ) => dioClient.get<dio.ResponseBody>(
+    Paths.realtime,
+    cancelToken: cancel,
+    options: dio.Options(
+      responseType: dio.ResponseType.stream,
+      receiveTimeout: const Duration(seconds: 65),
+    ),
   );
 
   static void showApiError(dynamic e) {

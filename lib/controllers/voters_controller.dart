@@ -33,6 +33,7 @@ class VoterController extends GetxController {
 
   var isUpdating = false.obs;
   final voteOutcomeUnknown = false.obs;
+  final ballotReviewRequired = false.obs;
 
   /// استجابة كاملة: _voters.value?.data و _voters.value?.meta
   final Rx<VotersResponse?> _voters = Rx<VotersResponse?>(null);
@@ -132,6 +133,7 @@ class VoterController extends GetxController {
 
   /// Clears per-account state on logout.
   void resetSession() {
+    ballotReviewRequired.value = false;
     voteOutcomeUnknown.value = false;
     _listGeneration++;
     _listCancel?.cancel();
@@ -147,12 +149,26 @@ class VoterController extends GetxController {
     isUpdating.value = false;
   }
 
+  /// Stage transitions invalidate the snapshot while keeping this profile's draft for review.
+  void invalidateStageData() {
+    _listGeneration++;
+    _listCancel?.cancel();
+    _listPending = null;
+    _pendingQuery = null;
+    _voters.value = null;
+    _isLoading.value = false;
+    errorKey.value = null;
+    if (selectedVoters.isNotEmpty) ballotReviewRequired.value = true;
+  }
+
   Future<bool>? _listPending;
   Map<String, dynamic>? _pendingQuery;
 
-  Future<bool> getVoters({Map<String, dynamic>? query}) {
+  Future<bool> getVoters({Map<String, dynamic>? query, bool force = false}) {
     final normalized = <String, dynamic>{...?query, 'q': query?['q'] ?? ''};
-    if (_listPending != null && mapEquals(normalized, _pendingQuery)) {
+    if (!force &&
+        _listPending != null &&
+        mapEquals(normalized, _pendingQuery)) {
       return _listPending!;
     }
     _pendingQuery = normalized;

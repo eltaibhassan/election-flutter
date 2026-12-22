@@ -54,7 +54,10 @@ Dio createApiClient({
             options.extra[refreshedKey] == true,
           );
           if (stale(options)) return handler.reject(cancelled(options));
-          options.headers['Accept'] = 'application/json';
+          options.headers['Accept'] =
+              options.responseType == ResponseType.stream
+              ? 'text/event-stream'
+              : 'application/json';
           if (options.data is! FormData) {
             options.contentType = Headers.jsonContentType;
           }
@@ -94,6 +97,22 @@ Dio createApiClient({
       onResponse: (response, handler) {
         if (stale(response.requestOptions)) {
           return handler.reject(cancelled(response.requestOptions));
+        }
+        if (response.requestOptions.responseType == ResponseType.stream) {
+          if (response.statusCode == 204 ||
+              (response.data is ResponseBody &&
+                  (response.headers.value('content-type') ?? '').contains(
+                    'text/event-stream',
+                  ))) {
+            return handler.next(response);
+          }
+          return handler.reject(
+            DioException(
+              requestOptions: response.requestOptions,
+              response: response,
+              error: const FormatException('Invalid SSE response'),
+            ),
+          );
         }
         final data = response.data;
         if (data is! Map ||

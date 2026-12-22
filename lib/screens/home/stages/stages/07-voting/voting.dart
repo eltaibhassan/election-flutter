@@ -79,7 +79,8 @@ class Voting extends StatelessWidget {
                 // selector says why. The voter must choose again.
                 return const SizedBox.shrink();
               }
-              return VoterController.instance.selectedVoters.isNotEmpty
+              return VoterController.instance.selectedVoters.isNotEmpty &&
+                      !VoterController.instance.ballotReviewRequired.value
                   ? MyElevatedButton(
                       vpadding: 4,
                       loading: VoterController.instance.isUpdating.value,
@@ -111,6 +112,24 @@ class Voting extends StatelessWidget {
             }),
           ),
           const SizedBox(height: 14),
+          Obx(
+            () => VoterController.instance.ballotReviewRequired.value
+                ? Column(
+                    children: [
+                      Text('selection_changed_review'.tr),
+                      TextButton(
+                        onPressed: () =>
+                            VoterController
+                                    .instance
+                                    .ballotReviewRequired
+                                    .value =
+                                false,
+                        child: Text('reviewed_selection'.tr),
+                      ),
+                    ],
+                  )
+                : const SizedBox.shrink(),
+          ),
           const VotingProgress(),
           Expanded(child: _buildVotersList(context)),
         ],

@@ -1,4 +1,6 @@
 Map<String, String> english = {
+  'selection_changed_review': 'Election data changed. Review your selected candidates before submitting.',
+  'reviewed_selection': 'I reviewed my selection',
   "electoral_progress_nomination": "Nominations and endorsements",
   "electoral_progress_voting": "Voting selections",
   "electoral_progress_count": "@used of @max",

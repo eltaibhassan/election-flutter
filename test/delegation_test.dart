@@ -818,7 +818,14 @@ void main() {
 
         await tester.runAsync(() async {
           await tester.tap(find.byKey(const Key('delegation-submit')));
-          await Future<void>.delayed(const Duration(milliseconds: 300));
+          final deadline = DateTime.now().add(const Duration(seconds: 10));
+          while (!adapter.calls.contains('POST /api/appapi/delegations/') ||
+              DelegationController.instance.isSubmitting.value) {
+            if (DateTime.now().isAfter(deadline)) {
+              throw StateError('Delegation submission did not settle');
+            }
+            await Future<void>.delayed(const Duration(milliseconds: 10));
+          }
         });
         await tester.pump();
         expect(

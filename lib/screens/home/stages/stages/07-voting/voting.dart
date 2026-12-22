@@ -6,6 +6,7 @@ import 'package:election/controllers/user_controller.dart';
 import 'package:election/controllers/voters_controller.dart';
 import 'package:election/models/voters.dart';
 import 'package:election/screens/home/stages/stages/07-voting/voting_tile.dart';
+import 'package:election/screens/home/stages/stages/07-voting/voting_progress.dart';
 import 'package:election/screens/home/stages/stages/widget/confirm_request.dart';
 import 'package:election/screens/home/stages/stages/widget/stage_header.dart';
 import 'package:election/utils/widget/icon_button_save.dart';
@@ -103,6 +104,7 @@ class Voting extends StatelessWidget {
           ),
           const SizedBox(height: 14),
           const VoteIdentitySelector(),
+          const VotingProgress(),
           Expanded(child: _buildVotersList(context)),
         ],
       ),

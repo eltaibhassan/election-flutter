@@ -27,6 +27,7 @@ import 'package:election/screens/delegations/delegation_section.dart';
 import 'package:election/screens/delegations/participation_identity.dart';
 import 'package:election/screens/delegations/represented_candidacy_card.dart';
 import 'package:election/screens/home/stages/stages/03_candidate_nominations/allowance_status.dart';
+import 'package:election/screens/home/stages/stages/03_candidate_nominations/candidate_nominations.dart';
 import 'package:election/screens/home/stages/stages/03_candidate_nominations/voter_tile.dart'
     as nominations;
 import 'package:election/screens/home/stages/stages/widget/confirm_request.dart';
@@ -739,10 +740,11 @@ void main() {
         'pr-dB': [0, 0],
       },
       bool includeMetadata = true,
+      List<Map<String, dynamic>> rows = const [],
     }) async {
       adapter.routes['GET /api/appapi/voters/'] = (_) => _json(200, {
         'ok': true,
-        'data': [],
+        'data': rows,
         'meta': includeMetadata
             ? {
                 'page': 1,
@@ -872,9 +874,9 @@ void main() {
             ),
           );
           final status = tester.widget<Text>(
-            find.byKey(const Key('shared-nomination-allowance')),
+            find.byKey(const Key('electoral-progress-count')),
           );
-          expect(status.data, contains('${counts[2]} of 10'));
+          expect(status.data, contains('${counts[0] + counts[1]} of 10'));
           final buttons = tester.widgetList<MyElevatedButton>(
             find.byType(MyElevatedButton),
           );
@@ -918,11 +920,9 @@ void main() {
           final expected = id == 'dA' ? 3 : 0;
           expect(
             tester
-                .widget<Text>(
-                  find.byKey(const Key('shared-nomination-allowance')),
-                )
+                .widget<Text>(find.byKey(const Key('electoral-progress-count')))
                 .data,
-            contains('$expected of 10'),
+            contains('${10 - expected} of 10'),
           );
           for (final button in tester.widgetList<MyElevatedButton>(
             find.byType(MyElevatedButton),
@@ -950,7 +950,7 @@ void main() {
           ),
         );
         expect(
-          find.text(english['shared_allowance_unavailable']!),
+          find.text(english['electoral_progress_unavailable']!),
           findsOneWidget,
         );
         for (final button in tester.widgetList<MyElevatedButton>(
@@ -974,10 +974,7 @@ void main() {
       await tester.pumpWidget(
         _app(const NominationAllowanceStatus(), locale: _ar),
       );
-      expect(
-        find.text('الرصيد المشترك المتبقي للترشيحات والتثنيات: 3 من 10'),
-        findsOneWidget,
-      );
+      expect(find.text('٧ من ١٠'), findsOneWidget);
     });
 
     testWidgets(
@@ -1030,17 +1027,99 @@ void main() {
         );
         expect(
           tester
-              .widget<Text>(
-                find.byKey(const Key('shared-nomination-allowance')),
-              )
+              .widget<Text>(find.byKey(const Key('electoral-progress-count')))
               .data,
-          contains('0 of 10'),
+          contains('10 of 10'),
         );
         for (final button in tester.widgetList<MyElevatedButton>(
           find.byType(MyElevatedButton),
         )) {
           expect(button.onPressed, isNull);
         }
+      },
+    );
+
+    for (final accepted in [true, false]) {
+      testWidgets(
+        'accepted=$accepted: nomination progress changes only from the refreshed server counts',
+        (tester) async {
+          phone(tester);
+          await loadAllowance(
+            tester,
+            counts: {
+              'me': [4, 3],
+            },
+          );
+          routeWrites();
+          adapter.routes['PATCH /api/appapi/voters/'] = (_) {
+            if (accepted) {
+              adapter.routes['GET /api/appapi/voters/'] = (_) => _json(200, {
+                'ok': true,
+                'data': [],
+                'meta': {
+                  'participationAllowances': {
+                    'me': {
+                      'voteCount': 10,
+                      'nominationCount': 5,
+                      'endorsementCount': 3,
+                    },
+                  },
+                },
+              });
+            }
+            return accepted
+                ? _json(200, _ok({'_id': 'cand'}))
+                : _json(403, _err('CANDIDATE_NOT_ELIGIBLE', 'Forbidden'));
+          };
+          await tester.pumpWidget(
+            _app(
+              Column(
+                children: [const NominationAllowanceStatus(), tile(candidate)],
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('7 of 10'), findsOneWidget);
+          await tester.tap(
+            find.widgetWithText(MyElevatedButton, 'nominate'.tr),
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('7 of 10'), findsOneWidget);
+          await tapAsync(tester, _confirmInDialog);
+          expect(find.text('${accepted ? 8 : 7} of 10'), findsOneWidget);
+        },
+      );
+    }
+
+    testWidgets(
+      'nomination progress stays visible while the voter list scrolls',
+      (tester) async {
+        phone(tester);
+        await loadAllowance(
+          tester,
+          counts: {
+            'me': [4, 3],
+          },
+          rows: [
+            for (var i = 0; i < 30; i++)
+              {
+                '_id': 'v$i',
+                'fullName': 'Candidate $i',
+                'canbeCandidate': true,
+                'vCandidateStatus': 'Ready',
+              },
+          ],
+        );
+        await tester.pumpWidget(
+          _app(const SizedBox(height: 700, child: CandidateNominations())),
+        );
+        await tester.pumpAndSettle();
+        final counter = find.byKey(const Key('electoral-progress-count'));
+        final before = tester.getTopLeft(counter);
+        await tester.drag(find.byType(ListView), const Offset(0, -400));
+        await tester.pumpAndSettle();
+        expect(tester.getTopLeft(counter), before);
+        expect(find.text('7 of 10'), findsOneWidget);
       },
     );
 

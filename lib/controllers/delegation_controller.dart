@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:dio/dio.dart' as dio;
 import 'package:election/api.dart';
 import 'package:election/controllers/election_setting_controller.dart';
+import 'package:election/controllers/voters_controller.dart';
 import 'package:election/models/delegation.dart';
 import 'package:election/utils/function/delegation_validation.dart';
 import 'package:get/get.dart';
@@ -96,6 +97,10 @@ class DelegationController extends GetxController {
   /// action never carries over.
   void enterAction(DelegatedAction action) {
     if (selectedAction.value != action) {
+      if (action == DelegatedAction.vote &&
+          Get.isRegistered<VoterController>()) {
+        VoterController.instance.clearSelection();
+      }
       selectedDelegationId.value = null;
       selectionLost.value = false;
       selectedAction.value = action;
@@ -121,6 +126,11 @@ class DelegationController extends GetxController {
   }
 
   void selectIdentity(String? delegationId) {
+    if (selectedAction.value == DelegatedAction.vote &&
+        selectedDelegationId.value != delegationId &&
+        Get.isRegistered<VoterController>()) {
+      VoterController.instance.clearSelection();
+    }
     selectedDelegationId.value = delegationId;
     selectionLost.value = false;
   }

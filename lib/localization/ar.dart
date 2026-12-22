@@ -1,4 +1,10 @@
 Map<String, String> arabic = {
+  "electoral_progress_nomination": "الترشيحات والتثنيات",
+  "electoral_progress_voting": "اختيارات التصويت",
+  "electoral_progress_count": "@used من @max",
+  "electoral_progress_loading": "جارٍ التحميل…",
+  "electoral_progress_unavailable": "التقدم غير متاح",
+
   // Backend error codes (INTIKHAB-BACKEND-FLUTTER-FINAL-ALIGNMENT-01).
   "stage_action_not_allowed":
       "هذا الإجراء غير متاح في مرحلة الانتخابات الحالية.",

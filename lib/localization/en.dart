@@ -1,4 +1,10 @@
 Map<String, String> english = {
+  "electoral_progress_nomination": "Nominations and endorsements",
+  "electoral_progress_voting": "Voting selections",
+  "electoral_progress_count": "@used of @max",
+  "electoral_progress_loading": "Loading…",
+  "electoral_progress_unavailable": "Progress unavailable",
+
   // Backend error codes (INTIKHAB-BACKEND-FLUTTER-FINAL-ALIGNMENT-01).
   "stage_action_not_allowed":
       "This action is not available in the current election stage.",

@@ -46,11 +46,11 @@
 		<true/>
 	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string>This app requires access to your camera to allow you to take a profile picture and upload attachments for appeals.</string>
+	<string>Use your camera to take a profile photo or capture supporting documents for electoral appeals and voter delegations.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Connect to the configured local election server during development.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>This app requires access to your photo library to allow you to select a profile picture and upload attachments for appeals.</string>
+	<string>Select photos from your library to update your profile picture or attach supporting documents to electoral appeals and voter delegations.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

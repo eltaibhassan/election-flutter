@@ -600,6 +600,8 @@ void main() {
         10,
       );
       profile().returnToSelf();
+      await Future<void>.delayed(Duration.zero);
+      await VoterController.instance.getVoters();
       expect(used(VoterController.instance.participationAllowance), 3);
     });
 

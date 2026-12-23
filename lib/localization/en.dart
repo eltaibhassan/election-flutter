@@ -1,4 +1,5 @@
 Map<String, String> english = {
+  'refresh_stale': 'Updates are temporarily unavailable. Current data is still displayed. Pull to refresh to try again.',
   'selection_changed_review': 'Election data changed. Review your selected candidates before submitting.',
   'reviewed_selection': 'I reviewed my selection',
   "electoral_progress_nomination": "Nominations and endorsements",

@@ -1,3 +1,4 @@
+import 'package:election/state/snapshot_refresh.dart';
 // ignore_for_file: avoid_print
 
 import 'dart:async';
@@ -10,7 +11,11 @@ import 'package:get/get.dart';
 class PollController extends GetxController {
   static PollController get instance => Get.find();
 
-  final RxBool _isLoading = false.obs;
+  final fetchState = SnapshotRefresh();
+  final _reads = ReadRequests();
+  Map<String, dynamic>? _query;
+  RxBool get _isLoading => fetchState.loading;
+  bool get isRefreshing => fetchState.refreshing.value;
   bool get isLoading => _isLoading.value;
 
   final RxBool _isSubmitting = false.obs;
@@ -22,7 +27,7 @@ class PollController extends GetxController {
   PollModel? get poll => _polls.value?.data;
   bool get hasParticipated => poll?.hasParticipated == true;
 
-  final errorKey = RxnString();
+  RxnString get errorKey => fetchState.error;
   int _generation = 0;
 
   /// Earliest time the poll may be requested again after a 429. Refreshing
@@ -30,6 +35,9 @@ class PollController extends GetxController {
   DateTime? _retryNotBefore;
 
   void resetSession() {
+    fetchState.reset();
+    _reads.reset();
+    _query = null;
     _generation++;
     _retryNotBefore = null;
     _polls.value = null;
@@ -38,21 +46,36 @@ class PollController extends GetxController {
     errorKey.value = null;
   }
 
-  Future<bool> getActivePoll({Map<String, dynamic>? query}) async {
+  Future<bool> getActivePoll({
+    Map<String, dynamic>? query,
+    bool fresh = false,
+  }) {
+    final parameters = Map<String, dynamic>.from(query ?? _query ?? const {});
+    final key = '${SessionEpoch.value}:${readQueryKey(parameters)}';
+    if (fetchState.selectContext(key)) {
+      _polls.value = null;
+      _generation++;
+      _reads.reset();
+    }
+    _query = parameters;
+    return _reads.run(key, () => _load(query: parameters), fresh: fresh);
+  }
+
+  Future<bool> _load({Map<String, dynamic>? query}) async {
     final epoch = SessionEpoch.value;
     final notBefore = _retryNotBefore;
     if (notBefore != null && DateTime.now().isBefore(notBefore)) {
       final wait = notBefore.difference(DateTime.now());
-      errorKey.value = 'RATE_LIMIT';
-      Api.showApiError(
+      fetchState.fail(
         ApiException('RATE_LIMIT', status: 429, retryAfter: wait),
+        hasData: _polls.value != null,
       );
       return false;
     }
     final generation = ++_generation;
     errorKey.value = null;
     try {
-      _isLoading.value = true;
+      fetchState.begin(hasData: _polls.value != null);
       final res = await Api.getApi(path: Paths.polls, query: query);
       if (epoch != SessionEpoch.value || generation != _generation) {
         return false;
@@ -68,6 +91,7 @@ class PollController extends GetxController {
         _polls.value = null;
       }
 
+      fetchState.succeed();
       return true;
     } catch (e) {
       if (epoch == SessionEpoch.value && generation == _generation) {
@@ -76,14 +100,15 @@ class PollController extends GetxController {
         if (ex.kind == ApiErrorKind.rateLimited && wait != null) {
           _retryNotBefore = DateTime.now().add(wait);
         }
-        _polls.value = null;
-        errorKey.value = ex.message;
-        Api.showApiError(ex);
+        if (!fetchState.fail(ex, hasData: _polls.value != null)) {
+          _polls.value = null;
+          Api.showApiError(ex);
+        }
       }
       return false;
     } finally {
       if (epoch == SessionEpoch.value && generation == _generation) {
-        _isLoading.value = false;
+        fetchState.finish();
       }
     }
   }
@@ -98,6 +123,10 @@ class PollController extends GetxController {
       final res = await Api.postApi(path: Paths.pollresponse, data: payload);
       if (epoch != SessionEpoch.value) return false;
       if (res.data is Map && res.data['ok'] == true) {
+        _generation++;
+        _reads.reset();
+        fetchState.succeed();
+        fetchState.finish();
         final current = poll;
         if (current != null) {
           _polls.value = PollResponse(
@@ -129,5 +158,11 @@ class PollController extends GetxController {
     } finally {
       if (epoch == SessionEpoch.value) _isSubmitting.value = false;
     }
+  }
+
+  @override
+  void onClose() {
+    resetSession();
+    super.onClose();
   }
 }

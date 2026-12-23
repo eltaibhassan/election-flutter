@@ -1,3 +1,4 @@
+import 'package:election/state/snapshot_refresh.dart';
 // ignore_for_file: avoid_print
 
 import 'package:election/api.dart';
@@ -10,23 +11,35 @@ class AdvertiseController extends GetxController {
   final Rx<List<AdvertiseModel>> _advertises = Rx<List<AdvertiseModel>>([]);
   List<AdvertiseModel> get advertises => _advertises.value;
 
-  final RxBool _isLoading = false.obs;
+  final fetchState = SnapshotRefresh();
+  final _reads = ReadRequests();
+  RxBool get _isLoading => fetchState.loading;
   bool get isLoading => _isLoading.value;
 
   void resetSession() {
+    fetchState.reset();
+    _reads.reset();
+    _generation++;
     _advertises.value = [];
     _isLoading.value = false;
   }
 
-  Future<bool> getAdvertise() async {
+  int _generation = 0;
+  Future<bool> getAdvertise({bool fresh = false}) =>
+      _reads.run('${SessionEpoch.value}', _load, fresh: fresh);
+
+  Future<bool> _load() async {
+    final generation = ++_generation;
     final epoch = SessionEpoch.value;
     try {
-      _isLoading.value = true;
+      fetchState.begin();
       final res = await Api.getList(
         path: Paths.advertises,
         query: {'limit': 100},
       );
-      if (epoch != SessionEpoch.value) return false;
+      if (epoch != SessionEpoch.value || generation != _generation) {
+        return false;
+      }
       if (res.data is Map &&
           res.data["ok"] == true &&
           res.data["data"] != null &&
@@ -36,12 +49,27 @@ class AdvertiseController extends GetxController {
       } else {
         throw ApiException('INVALID_RESPONSE');
       }
+      fetchState.succeed();
       return true;
     } catch (e) {
-      if (epoch == SessionEpoch.value) Api.showApiError(e);
+      if (epoch == SessionEpoch.value && generation == _generation) {
+        final ex = Api.toApiException(e);
+        if (!fetchState.fail(ex)) {
+          _advertises.value = [];
+          Api.showApiError(ex);
+        }
+      }
       return false;
     } finally {
-      if (epoch == SessionEpoch.value) _isLoading.value = false;
+      if (epoch == SessionEpoch.value && generation == _generation) {
+        fetchState.finish();
+      }
     }
+  }
+
+  @override
+  void onClose() {
+    resetSession();
+    super.onClose();
   }
 }

@@ -1,3 +1,4 @@
+import 'package:election/utils/widget/refresh_notice.dart';
 import 'package:election/utils/widget/api_failure.dart';
 import 'package:election/controllers/polls.dart';
 import 'package:election/models/polls.dart';
@@ -222,154 +223,160 @@ class _PollsScreenState extends State<PollsScreen> {
     final c = theme.colorScheme;
     final t = theme.textTheme;
 
-    return Scaffold(
-      appBar: MyAppHeader(title: 'الاستطلاع'.tr, width: size.width, main: true),
-      body: Obx(() {
-        final isLoading = controller.isLoading;
-        final poll = controller.poll;
-        if (isLoading && poll == null) {
-          return const _PollLoadingView();
-        }
+    return RefreshNotice(
+      child: Scaffold(
+        appBar: MyAppHeader(
+          title: 'الاستطلاع'.tr,
+          width: size.width,
+          main: true,
+        ),
+        body: Obx(() {
+          final isLoading = controller.isLoading;
+          final poll = controller.poll;
+          if (isLoading && poll == null) {
+            return const _PollLoadingView();
+          }
 
-        if (controller.errorKey.value != null) {
-          return ApiFailure(
-            message: controller.errorKey.value!,
-            onRetry: controller.getActivePoll,
-          );
-        }
+          if (controller.errorKey.value != null) {
+            return ApiFailure(
+              message: controller.errorKey.value!,
+              onRetry: controller.getActivePoll,
+            );
+          }
 
-        return RefreshIndicator(
-          onRefresh: _refresh,
-          child: !_hasPoll || _isNotStarted
-              ? BlankScreen(subTitle: "لا يوجد استطلاع نشط حالياً")
-              : _canShowResults
-              ? PollResultsView(poll: _poll!)
-              : _isEnded
-              ? BlankScreen(subTitle: "لا يوجد استطلاع نشط حالياً")
-              : controller.hasParticipated
-              ? _PollSubmittedView(poll: _poll!)
-              : !_hasQuestions
-              ? ListView(
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  children: [
-                    SizedBox(height: size.height * 0.18),
-                    Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Text(
-                          'هذا الاستطلاع لا يحتوي على أسئلة حالياً',
-                          style: t.titleMedium,
-                          textAlign: TextAlign.center,
-                        ),
-                      ),
-                    ),
-                  ],
-                )
-              : Column(
-                  children: [
-                    PollHeaderCard(
-                      poll: _poll!,
-                      currentIndex: _currentIndex,
-                      totalQuestions: _questions.length,
-                      progress: _progress,
-                      answeredCount: _answeredCount,
-                    ),
-                    Expanded(
-                      child: PageView.builder(
-                        controller: _pageController,
-                        itemCount: _questions.length,
-                        physics: const NeverScrollableScrollPhysics(),
-                        itemBuilder: (_, index) {
-                          final question = _questions[index];
-                          final qKey = _questionKey(question, index);
-                          final selectedValue = _selectedAnswers[qKey];
-
-                          final options = [...question.options]
-                            ..sort((a, b) => a.order.compareTo(b.order));
-
-                          return ListView(
-                            padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
-                            children: [
-                              QuestionCard(
-                                questionNumber: index + 1,
-                                totalQuestions: _questions.length,
-                                question: question,
-                                selectedValue: selectedValue,
-                                onSelect: (option) =>
-                                    _selectOption(question, index, option),
-                                options: options,
-                              ),
-                            ],
-                          );
-                        },
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-                      decoration: BoxDecoration(
-                        color: c.surface,
-                        border: Border(
-                          top: BorderSide(
-                            color: c.outlineVariant.withValues(alpha: 0.35),
+          return RefreshIndicator(
+            onRefresh: _refresh,
+            child: !_hasPoll || _isNotStarted
+                ? BlankScreen(subTitle: "لا يوجد استطلاع نشط حالياً")
+                : _canShowResults
+                ? PollResultsView(poll: _poll!)
+                : _isEnded
+                ? BlankScreen(subTitle: "لا يوجد استطلاع نشط حالياً")
+                : controller.hasParticipated
+                ? _PollSubmittedView(poll: _poll!)
+                : !_hasQuestions
+                ? ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    children: [
+                      SizedBox(height: size.height * 0.18),
+                      Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Text(
+                            'هذا الاستطلاع لا يحتوي على أسئلة حالياً',
+                            style: t.titleMedium,
+                            textAlign: TextAlign.center,
                           ),
                         ),
                       ),
-                      child: Row(
-                        children: [
-                          if (_currentIndex > 0)
-                            Expanded(
-                              child: OutlinedButton(
-                                onPressed: controller.isSubmitting
-                                    ? null
-                                    : _goPrevious,
-                                style: OutlinedButton.styleFrom(
-                                  minimumSize: const Size.fromHeight(50),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(14),
-                                  ),
+                    ],
+                  )
+                : Column(
+                    children: [
+                      PollHeaderCard(
+                        poll: _poll!,
+                        currentIndex: _currentIndex,
+                        totalQuestions: _questions.length,
+                        progress: _progress,
+                        answeredCount: _answeredCount,
+                      ),
+                      Expanded(
+                        child: PageView.builder(
+                          controller: _pageController,
+                          itemCount: _questions.length,
+                          physics: const NeverScrollableScrollPhysics(),
+                          itemBuilder: (_, index) {
+                            final question = _questions[index];
+                            final qKey = _questionKey(question, index);
+                            final selectedValue = _selectedAnswers[qKey];
+
+                            final options = [...question.options]
+                              ..sort((a, b) => a.order.compareTo(b.order));
+
+                            return ListView(
+                              padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+                              children: [
+                                QuestionCard(
+                                  questionNumber: index + 1,
+                                  totalQuestions: _questions.length,
+                                  question: question,
+                                  selectedValue: selectedValue,
+                                  onSelect: (option) =>
+                                      _selectOption(question, index, option),
+                                  options: options,
                                 ),
-                                child: const Text('السابق'),
-                              ),
+                              ],
+                            );
+                          },
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                        decoration: BoxDecoration(
+                          color: c.surface,
+                          border: Border(
+                            top: BorderSide(
+                              color: c.outlineVariant.withValues(alpha: 0.35),
                             ),
-                          if (_currentIndex > 0) const SizedBox(width: 12),
-                          Expanded(
-                            flex: 2,
-                            child: Obx(() {
-                              final isSubmitting = controller.isSubmitting;
-
-                              return FilledButton(
-                                onPressed: isSubmitting ? null : _goNext,
-                                style: FilledButton.styleFrom(
-                                  minimumSize: const Size.fromHeight(50),
-                                  backgroundColor: myPrimary,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(14),
-                                  ),
-                                ),
-                                child: isSubmitting
-                                    ? const SizedBox(
-                                        width: 22,
-                                        height: 22,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                          color: Colors.white,
-                                        ),
-                                      )
-                                    : Text(
-                                        _isLastQuestion
-                                            ? 'إرسال الاستطلاع'
-                                            : 'التالي',
-                                      ),
-                              );
-                            }),
                           ),
-                        ],
+                        ),
+                        child: Row(
+                          children: [
+                            if (_currentIndex > 0)
+                              Expanded(
+                                child: OutlinedButton(
+                                  onPressed: controller.isSubmitting
+                                      ? null
+                                      : _goPrevious,
+                                  style: OutlinedButton.styleFrom(
+                                    minimumSize: const Size.fromHeight(50),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                                  ),
+                                  child: const Text('السابق'),
+                                ),
+                              ),
+                            if (_currentIndex > 0) const SizedBox(width: 12),
+                            Expanded(
+                              flex: 2,
+                              child: Obx(() {
+                                final isSubmitting = controller.isSubmitting;
+
+                                return FilledButton(
+                                  onPressed: isSubmitting ? null : _goNext,
+                                  style: FilledButton.styleFrom(
+                                    minimumSize: const Size.fromHeight(50),
+                                    backgroundColor: myPrimary,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                                  ),
+                                  child: isSubmitting
+                                      ? const SizedBox(
+                                          width: 22,
+                                          height: 22,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: Colors.white,
+                                          ),
+                                        )
+                                      : Text(
+                                          _isLastQuestion
+                                              ? 'إرسال الاستطلاع'
+                                              : 'التالي',
+                                        ),
+                                );
+                              }),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-        );
-      }),
+                    ],
+                  ),
+          );
+        }),
+      ),
     );
   }
 }

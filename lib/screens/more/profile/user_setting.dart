@@ -1,3 +1,4 @@
+import 'package:election/utils/widget/refresh_notice.dart';
 import 'package:election/controllers/user_controller.dart';
 import 'package:election/screens/more/profile/profile_header.dart';
 import 'package:election/screens/more/profile/title.dart';
@@ -27,57 +28,62 @@ class _UserSettingsState extends State<UserSettings> {
   Widget build(BuildContext context) {
     final controller = UserController.instance;
 
-    return Scaffold(
-      appBar: MyAppHeader(
-        title: 'user_settings'.tr,
-        width: MediaQuery.of(context).size.width,
-      ),
-      body: Obx(
-        () => controller.isInitializingProfile.value
-            ? const LoadingList()
-            : SafeArea(
-                child: SingleChildScrollView(
-                  physics: const BouncingScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-                  child: Form(
-                    key: _formKey,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        ProfileHeaderCard(controller: controller),
-                        const SizedBox(height: 10),
-                        SectionTitle(title: 'personal_information'.tr),
-                        const SizedBox(height: 10),
+    return RefreshNotice(
+      child: Scaffold(
+        appBar: MyAppHeader(
+          title: 'user_settings'.tr,
+          width: MediaQuery.of(context).size.width,
+        ),
+        body: Obx(
+          () => controller.isInitializingProfile.value
+              ? const LoadingList()
+              : SafeArea(
+                  child: SingleChildScrollView(
+                    physics: const BouncingScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+                    child: Form(
+                      key: _formKey,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          ProfileHeaderCard(controller: controller),
+                          const SizedBox(height: 10),
+                          SectionTitle(title: 'personal_information'.tr),
+                          const SizedBox(height: 10),
 
-                        MyInputTextFeild(
-                          focus: true,
-                          controller: controller.bioController,
-                          validator: controller.validateBio,
-                          labelText: 'write_short_bio'.tr,
-                          prefixIcon: const Icon(Icons.description_outlined),
-                          maxLines: 6,
-                          suffixIcon: Obx(
-                            () => controller.bioText.value.trim().isEmpty
-                                ? const SizedBox.shrink()
-                                : IconButton(
-                                    onPressed: controller.bioController.clear,
-                                    icon: const Icon(Icons.close),
-                                  ),
+                          MyInputTextFeild(
+                            focus: true,
+                            controller: controller.bioController,
+                            validator: controller.validateBio,
+                            labelText: 'write_short_bio'.tr,
+                            prefixIcon: const Icon(Icons.description_outlined),
+                            maxLines: 6,
+                            suffixIcon: Obx(
+                              () => controller.bioText.value.trim().isEmpty
+                                  ? const SizedBox.shrink()
+                                  : IconButton(
+                                      onPressed: controller.bioController.clear,
+                                      icon: const Icon(Icons.close),
+                                    ),
+                            ),
                           ),
-                        ),
 
-                        const SizedBox(height: 20),
-                        SectionTitle(title: 'attachments'.tr),
-                        const SizedBox(height: 10),
-                        CvUploader(controller: controller),
-                        const SizedBox(height: 24),
-                        _SaveButton(controller: controller, formKey: _formKey),
-                        const SizedBox(height: 12),
-                      ],
+                          const SizedBox(height: 20),
+                          SectionTitle(title: 'attachments'.tr),
+                          const SizedBox(height: 10),
+                          CvUploader(controller: controller),
+                          const SizedBox(height: 24),
+                          _SaveButton(
+                            controller: controller,
+                            formKey: _formKey,
+                          ),
+                          const SizedBox(height: 12),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
+        ),
       ),
     );
   }

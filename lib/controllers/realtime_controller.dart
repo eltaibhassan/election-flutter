@@ -350,15 +350,15 @@ class RealtimeController extends GetxController with WidgetsBindingObserver {
         if (resources.contains('results') &&
             settings.isResultsStage &&
             !settings.attendanceBlocked) {
-          await VoitingController.instance.getVoting();
+          await VoitingController.instance.getVoting(fresh: true);
         }
         if (!current()) return;
         if (resources.contains('polls')) {
-          await PollController.instance.getActivePoll();
+          await PollController.instance.getActivePoll(fresh: true);
         }
         if (!current()) return;
         if (resources.contains('notifications')) {
-          await NotificationController.instance.getNotifications();
+          await NotificationController.instance.getNotifications(fresh: true);
         }
       }
     } finally {

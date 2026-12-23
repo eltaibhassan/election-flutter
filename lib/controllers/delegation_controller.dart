@@ -1,3 +1,5 @@
+import 'package:election/state/snapshot_refresh.dart';
+
 import 'dart:async';
 import 'dart:io';
 
@@ -20,7 +22,8 @@ class DelegationController extends GetxController {
   final data = Rxn<MyDelegationsResponse>();
   final isLoading = false.obs;
   final isSubmitting = false.obs;
-  final errorKey = RxnString();
+  final fetchState = SnapshotRefresh();
+  RxnString get errorKey => fetchState.error;
 
   int _generation = 0;
   bool _fetching = false;
@@ -50,6 +53,7 @@ class DelegationController extends GetxController {
       access.proxyCanActNow;
 
   void resetSession() {
+    fetchState.reset();
     _generation++;
     _fetching = false;
     data.value = null;
@@ -86,6 +90,7 @@ class DelegationController extends GetxController {
     final epoch = SessionEpoch.value;
     errorKey.value = null;
     try {
+      fetchState.begin(hasData: data.value != null);
       isLoading.value = data.value == null;
       final res = await Api.getApi(path: Paths.delegations);
       if (epoch != SessionEpoch.value || generation != _generation) {
@@ -97,20 +102,23 @@ class DelegationController extends GetxController {
           Map<String, dynamic>.from(body['data'] as Map),
         );
         data.value = next;
+        fetchState.succeed();
         return true;
       }
       throw ApiException('INVALID_RESPONSE');
     } catch (e) {
       if (epoch == SessionEpoch.value && generation == _generation) {
-        errorKey.value = Api.toApiException(e).message;
+        final ex = Api.toApiException(e);
+        if (!fetchState.fail(ex, hasData: data.value != null)) {
+          data.value = null;
+        }
       }
       return false;
     } finally {
       if (generation == _generation) {
         _fetching = false;
+        fetchState.finish();
         isLoading.value = false;
-      } else {
-        _fetching = false;
       }
     }
   }
@@ -147,7 +155,7 @@ class DelegationController extends GetxController {
         data: {'proxyPhone': phone.trim(), 'documentUrl': documentUrl},
       );
       if (epoch != SessionEpoch.value) return 'REQUEST_CANCELLED';
-      unawaited(fetch());
+      unawaited(refreshNow());
       unawaited(ElectionSettingController.instance.getElectionSettings());
       return null;
     } catch (e) {
@@ -188,7 +196,7 @@ class DelegationController extends GetxController {
         },
       );
       if (epoch != SessionEpoch.value) return 'REQUEST_CANCELLED';
-      unawaited(fetch());
+      unawaited(refreshNow());
       return null;
     } catch (e) {
       return Api.toApiException(e).message;
@@ -204,7 +212,7 @@ class DelegationController extends GetxController {
     try {
       await Api.deleteApi(path: Paths.delegations, data: {'id': id});
       if (epoch != SessionEpoch.value) return 'REQUEST_CANCELLED';
-      unawaited(fetch());
+      unawaited(refreshNow());
       unawaited(ElectionSettingController.instance.getElectionSettings());
       return null;
     } catch (e) {
@@ -212,5 +220,11 @@ class DelegationController extends GetxController {
     } finally {
       if (epoch == SessionEpoch.value) isSubmitting.value = false;
     }
+  }
+
+  @override
+  void onClose() {
+    resetSession();
+    super.onClose();
   }
 }

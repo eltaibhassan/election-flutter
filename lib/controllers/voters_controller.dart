@@ -1,3 +1,4 @@
+import 'package:election/state/snapshot_refresh.dart';
 import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:dio/dio.dart' show CancelToken;
 
@@ -25,7 +26,9 @@ class VoterController extends GetxController {
 
   RxBool applaytoall = false.obs;
 
-  final RxBool _isLoading = false.obs;
+  final fetchState = SnapshotRefresh();
+  RxBool get _isLoading => fetchState.loading;
+  bool get isRefreshing => fetchState.refreshing.value;
   bool get isLoading => _isLoading.value; // ✅ يرجع bool عادي
 
   // final RxBool _isUpdating = false.obs;
@@ -56,7 +59,7 @@ class VoterController extends GetxController {
   int _listGeneration = 0;
   CancelToken? _listCancel;
   Timer? _searchDebounce;
-  final errorKey = RxnString();
+  RxnString get errorKey => fetchState.error;
 
   void search(String text) {
     _searchDebounce?.cancel();
@@ -95,6 +98,8 @@ class VoterController extends GetxController {
 
   @override
   void onClose() {
+    _listGeneration++;
+    fetchState.reset();
     _searchDebounce?.cancel();
     _listCancel?.cancel();
     searchController.dispose();
@@ -105,7 +110,7 @@ class VoterController extends GetxController {
     if (value == false) {
       _searchDebounce?.cancel();
       searchController.clear();
-      getVoters();
+      getVoters(query: {'q': ''});
     }
     _isSearching.value = value;
     return true;
@@ -133,6 +138,8 @@ class VoterController extends GetxController {
 
   /// Clears per-account state on logout.
   void resetSession() {
+    fetchState.reset();
+    _lastQuery = null;
     ballotReviewRequired.value = false;
     voteOutcomeUnknown.value = false;
     _listGeneration++;
@@ -151,6 +158,7 @@ class VoterController extends GetxController {
 
   /// Stage transitions invalidate the snapshot while keeping this profile's draft for review.
   void invalidateStageData() {
+    fetchState.reset();
     _listGeneration++;
     _listCancel?.cancel();
     _listPending = null;
@@ -163,9 +171,25 @@ class VoterController extends GetxController {
 
   Future<bool>? _listPending;
   Map<String, dynamic>? _pendingQuery;
+  Map<String, dynamic>? _lastQuery;
 
   Future<bool> getVoters({Map<String, dynamic>? query, bool force = false}) {
-    final normalized = <String, dynamic>{...?query, 'q': query?['q'] ?? ''};
+    final normalized = <String, dynamic>{
+      ...?_lastQuery,
+      ...?query,
+      'q': query?['q'] ?? _lastQuery?['q'] ?? '',
+    };
+    final profile = Get.isRegistered<ElectoralProfileController>()
+        ? ElectoralProfileController.instance.profileKey
+        : 'self';
+    final key = '${SessionEpoch.value}:$profile:${readQueryKey(normalized)}';
+    if (fetchState.selectContext(key)) {
+      _voters.value = null;
+      _listGeneration++;
+      _listCancel?.cancel();
+      _listPending = null;
+    }
+    _lastQuery = normalized;
     if (!force &&
         _listPending != null &&
         mapEquals(normalized, _pendingQuery)) {
@@ -185,42 +209,66 @@ class VoterController extends GetxController {
     final cancel = _listCancel = CancelToken();
     final generation = ++_listGeneration;
     final epoch = SessionEpoch.value;
+    final profile = Get.isRegistered<ElectoralProfileController>()
+        ? ElectoralProfileController.instance.profileKey
+        : 'self';
+    bool current() =>
+        epoch == SessionEpoch.value &&
+        generation == _listGeneration &&
+        (!Get.isRegistered<ElectoralProfileController>() ||
+            ElectoralProfileController.instance.profileKey == profile);
     errorKey.value = null;
     try {
-      _isLoading.value = true;
+      fetchState.begin(hasData: _voters.value != null);
       var res = await Api.getList(
         path: Paths.voters,
         query: query,
         cancelToken: cancel,
       );
-      if (epoch != SessionEpoch.value || generation != _listGeneration) {
+      if (!current()) {
         return false;
       }
       if (res.data is Map &&
           res.data["ok"] == true &&
           res.data["data"] != null &&
           res.data["data"] is List) {
-        _voters.value = VotersResponse.fromJson(
-          res.data as Map<String, dynamic>,
-        );
+        final previous = _voters.value;
+        final next = VotersResponse.fromJson(res.data as Map<String, dynamic>);
+        if (previous != null && selectedVoters.isNotEmpty) {
+          String eligibility(VotersModel row) =>
+              '${row.vCandidateStatus}:${row.attendedStatus}:${row.canbeCandidate}';
+          final before = {
+            for (final row in previous.data) row.id: eligibility(row),
+          };
+          final after = {for (final row in next.data) row.id: eligibility(row)};
+          if (selectedVoters.any(
+            (id) => before.containsKey(id) && before[id] != after[id],
+          )) {
+            ballotReviewRequired.value = true;
+          }
+        }
+        _voters.value = next;
       } else {
         throw ApiException('INVALID_RESPONSE');
       }
+      fetchState.succeed();
       return true;
     } catch (e) {
-      if (epoch == SessionEpoch.value && generation == _listGeneration) {
-        _voters.value = null;
+      if (current()) {
         final ex = Api.toApiException(e);
-        errorKey.value = ex.message;
+        final retained = fetchState.fail(ex, hasData: _voters.value != null);
+        if (!retained) _voters.value = null;
         // These two states already have a dedicated home screen.
-        if (ex.message != 'attend_required' && ex.message != 'no_stage_found') {
+        if (!retained &&
+            ex.message != 'attend_required' &&
+            ex.message != 'no_stage_found') {
           Api.showApiError(ex);
         }
       }
       return false;
     } finally {
-      if (epoch == SessionEpoch.value && generation == _listGeneration) {
-        _isLoading.value = false;
+      if (current()) {
+        fetchState.finish();
       }
     }
   }
@@ -285,8 +333,8 @@ class VoterController extends GetxController {
       if (epoch == SessionEpoch.value) {
         // A delegated act changes what the delegation can still do (and a
         // refusal may mean attendance changed): revalidate it from the server.
-        if (delegated) unawaited(DelegationController.instance.fetch());
-        await getVoters();
+        if (delegated) unawaited(DelegationController.instance.refreshNow());
+        await getVoters(force: true);
         if (epoch == SessionEpoch.value) {
           await UserController.instance.getUserProfile(force: true);
           if (epoch == SessionEpoch.value) isUpdating.value = false;
@@ -394,6 +442,7 @@ class VoterController extends GetxController {
       await Api.postApi(path: Paths.voting, data: data);
       if (epoch != SessionEpoch.value) return VoteSubmitOutcome.ignored;
       voteOutcomeUnknown.value = false;
+      UserController.instance.invalidatePendingProfile();
       UserController.instance.userInfo.value = UserController
           .instance
           .userInfo

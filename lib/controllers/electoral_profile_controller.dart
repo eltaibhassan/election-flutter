@@ -243,18 +243,24 @@ class ElectoralProfileController extends GetxController {
   void _commit(String? delegationId) {
     final generation = ++_generation;
     selectedDelegationId.value = delegationId;
+    if (Get.isRegistered<VoterController>() &&
+        (VoterController.instance.voters != null ||
+            VoterController.instance.isRefreshing)) {
+      VoterController.instance.invalidateStageData();
+      unawaited(VoterController.instance.getVoters());
+    }
     loadFailed.value = false;
     if (delegationId == null) {
       loading.value = false;
       return;
     }
-    unawaited(_load(generation));
+    unawaited(_load(generation, switching: true));
   }
 
   /// Re-fetches the profile-specific data. A late answer for an older choice
   /// never settles (or fails) the newer one.
-  Future<void> _load(int generation) async {
-    loading.value = true;
+  Future<void> _load(int generation, {bool switching = false}) async {
+    loading.value = switching || _delegations.data.value == null;
     final ok = await _delegations.refreshNow();
     if (generation != _generation) return;
     loading.value = false;

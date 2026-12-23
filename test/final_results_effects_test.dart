@@ -25,7 +25,10 @@ class _Results extends VoitingController {
   ResultResponse? get results => response.value;
 
   @override
-  Future<bool> getVoting({Map<String, dynamic>? query}) async => true;
+  Future<bool> getVoting({
+    Map<String, dynamic>? query,
+    bool fresh = false,
+  }) async => true;
 }
 
 ResultResponse data({

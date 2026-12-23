@@ -1,3 +1,4 @@
+import 'package:election/utils/widget/refresh_notice.dart';
 import 'package:election/utils/widget/api_failure.dart';
 import 'package:election/push_notifications.dart';
 import 'package:election/controllers/connect_controller.dart';
@@ -17,81 +18,89 @@ class RootScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Obx(() {
-      return Scaffold(
-        body: !ConnectionController.instance.connected.value
-            ? FormHeader(
-                image: noconnectionAssImage,
-                title: "no_internet".tr,
-                subTitle: "please_check_your_internet_connection".tr,
-                imageHeigh: .3,
-              )
-            : Obx(() {
-                if (UserController.instance.userInfo.value != null) {
-                  WidgetsBinding.instance.addPostFrameCallback(
-                    (_) => PushNotifications.instance.rootReady(),
-                  );
-                }
-                // Only block on the first profile load. Refreshes used to
-                // replace the whole tab (and dispose ElectionMain) each time.
-                return UserController.instance.isLoading &&
-                        UserController.instance.userInfo.value == null
-                    ? const LoadingList()
-                    : UserController.instance.userInfo.value == null
-                    ? ApiFailure(
-                        message:
-                            UserController.instance.errorKey.value ??
-                            'UNAUTHORIZED',
-                        onRetry: () =>
-                            UserController.instance.getUserProfile(force: true),
-                      )
-                    : WelcomeController.instance.screens[WelcomeController
-                          .instance
-                          .currentIndex
-                          .value];
-              }),
-        bottomNavigationBar: BottomNavigationBar(
-          type: BottomNavigationBarType.fixed,
-          iconSize: 25.0,
-          selectedFontSize: 0,
-          unselectedFontSize: 0,
-          currentIndex: WelcomeController.instance.currentIndex.value,
-          backgroundColor: ThemeSettingController.instance.isLightTheme
-              ? myPrimary
-              : DarkThemeColor.primaryLight,
-          items: [
-            BottomNavigationBarItem(
-              icon: buildIcon(
-                context,
-                icon: Icons.home,
-                lable: "menu_home".tr,
-                index: 0,
+      return RefreshNotice(
+        offline:
+            !ConnectionController.instance.connected.value &&
+            UserController.instance.userInfo.value != null,
+        child: Scaffold(
+          body:
+              !ConnectionController.instance.connected.value &&
+                  UserController.instance.userInfo.value == null
+              ? FormHeader(
+                  image: noconnectionAssImage,
+                  title: "no_internet".tr,
+                  subTitle: "please_check_your_internet_connection".tr,
+                  imageHeigh: .3,
+                )
+              : Obx(() {
+                  if (UserController.instance.userInfo.value != null) {
+                    WidgetsBinding.instance.addPostFrameCallback(
+                      (_) => PushNotifications.instance.rootReady(),
+                    );
+                  }
+                  // Only block on the first profile load. Refreshes used to
+                  // replace the whole tab (and dispose ElectionMain) each time.
+                  return UserController.instance.isLoading &&
+                          UserController.instance.userInfo.value == null
+                      ? const LoadingList()
+                      : UserController.instance.userInfo.value == null
+                      ? ApiFailure(
+                          message:
+                              UserController.instance.errorKey.value ??
+                              'UNAUTHORIZED',
+                          onRetry: () => UserController.instance.getUserProfile(
+                            force: true,
+                          ),
+                        )
+                      : WelcomeController.instance.screens[WelcomeController
+                            .instance
+                            .currentIndex
+                            .value];
+                }),
+          bottomNavigationBar: BottomNavigationBar(
+            type: BottomNavigationBarType.fixed,
+            iconSize: 25.0,
+            selectedFontSize: 0,
+            unselectedFontSize: 0,
+            currentIndex: WelcomeController.instance.currentIndex.value,
+            backgroundColor: ThemeSettingController.instance.isLightTheme
+                ? myPrimary
+                : DarkThemeColor.primaryLight,
+            items: [
+              BottomNavigationBarItem(
+                icon: buildIcon(
+                  context,
+                  icon: Icons.home,
+                  lable: "menu_home".tr,
+                  index: 0,
+                ),
+                label: "menu_home".tr,
               ),
-              label: "menu_home".tr,
-            ),
-            BottomNavigationBarItem(
-              icon: buildIcon(
-                context,
-                icon: Icons.poll,
-                lable: "polls".tr,
-                index: 1,
+              BottomNavigationBarItem(
+                icon: buildIcon(
+                  context,
+                  icon: Icons.poll,
+                  lable: "polls".tr,
+                  index: 1,
+                ),
+                // icon: const Icon(Icons.more_vert),
+                label: "polls".tr,
               ),
-              // icon: const Icon(Icons.more_vert),
-              label: "polls".tr,
-            ),
-            BottomNavigationBarItem(
-              icon: buildIcon(
-                context,
-                icon: Icons.more_vert,
-                lable: "menu_more".tr,
-                index: 2,
+              BottomNavigationBarItem(
+                icon: buildIcon(
+                  context,
+                  icon: Icons.more_vert,
+                  lable: "menu_more".tr,
+                  index: 2,
+                ),
+                // icon: const Icon(Icons.more_vert),
+                label: "menu_more".tr,
               ),
-              // icon: const Icon(Icons.more_vert),
-              label: "menu_more".tr,
-            ),
-          ],
-          onTap: (index) {
-            WelcomeController.instance.currentIndex.value = index;
-          },
+            ],
+            onTap: (index) {
+              WelcomeController.instance.currentIndex.value = index;
+            },
+          ),
         ),
       );
     });

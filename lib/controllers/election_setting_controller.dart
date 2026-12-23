@@ -1,3 +1,7 @@
+import 'package:election/controllers/advertise_controller.dart';
+import 'package:election/controllers/notity_controller.dart';
+import 'package:election/controllers/polls.dart';
+import 'package:election/state/snapshot_refresh.dart';
 import 'package:election/realtime/config.dart';
 import 'package:election/realtime/state.dart';
 
@@ -45,7 +49,8 @@ class ElectionSettingController extends GetxController
 
   int _receivedAt = DateTime.now().millisecondsSinceEpoch;
   final attendanceDenied = false.obs;
-  final errorKey = RxnString();
+  final fetchState = SnapshotRefresh();
+  RxnString get errorKey => fetchState.error;
   Timer? _accessRefresh;
   Timer? _stageBoundary;
   bool _fetching = false;
@@ -87,6 +92,9 @@ class ElectionSettingController extends GetxController
 
   @override
   void onClose() {
+    _accessVersion++;
+    _requestGeneration++;
+    fetchState.reset();
     _stageBoundary?.cancel();
     _accessRefresh?.cancel();
     WidgetsBinding.instance.removeObserver(this);
@@ -103,6 +111,7 @@ class ElectionSettingController extends GetxController
   }
 
   void resetSession() {
+    fetchState.reset();
     _accessVersion++;
     _requestGeneration++;
     if (_fetchSettled?.isCompleted == false) _fetchSettled!.complete();
@@ -157,6 +166,7 @@ class ElectionSettingController extends GetxController
     try {
       // Only show the full-screen loader on first load; refreshes keep the
       // current stage on screen.
+      fetchState.begin(hasData: _electionSettings.value != null);
       _isLoading.value = _electionSettings.value == null;
       var res = await Api.getApi(path: Paths.electionSettings);
       if (epoch != SessionEpoch.value || accessVersion != _accessVersion) {
@@ -188,6 +198,17 @@ class ElectionSettingController extends GetxController
                 unawaited(VoterController.instance.getVoters());
               }
             }
+            if (previous.id != next.id) {
+              if (Get.isRegistered<PollController>()) {
+                PollController.instance.resetSession();
+              }
+              if (Get.isRegistered<NotificationController>()) {
+                NotificationController.instance.resetSession();
+              }
+              if (Get.isRegistered<AdvertiseController>()) {
+                AdvertiseController.instance.resetSession();
+              }
+            }
             if (Get.isRegistered<VoitingController>()) {
               VoitingController.instance.resetSession();
             }
@@ -202,7 +223,7 @@ class ElectionSettingController extends GetxController
             }
           }
           // Delegation status follows the same cadence as the settings, so an
-          // approval, rejection or revocation shows up without a manual refresh.
+          // approval, rejection or revocation shows up without a manual fetchState.
           if (next.delegation.enabled &&
               Get.isRegistered<DelegationController>()) {
             unawaited(DelegationController.instance.fetch());
@@ -217,6 +238,7 @@ class ElectionSettingController extends GetxController
               unawaited(getElectionSettings());
             }
           });
+          fetchState.succeed();
           return true;
         } catch (e) {
           throw ApiException('INVALID_RESPONSE');
@@ -226,13 +248,17 @@ class ElectionSettingController extends GetxController
     } catch (e) {
       if (epoch == SessionEpoch.value &&
           requestGeneration == _requestGeneration) {
-        errorKey.value = Api.toApiException(e).message;
+        final ex = Api.toApiException(e);
+        if (!fetchState.fail(ex, hasData: _electionSettings.value != null)) {
+          _electionSettings.value = null;
+        }
       }
       return false;
     } finally {
       if (!settled.isCompleted) settled.complete();
       if (requestGeneration == _requestGeneration) {
         _fetching = false;
+        fetchState.finish();
         _isLoading.value = false;
       }
     }

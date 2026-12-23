@@ -1,3 +1,5 @@
+import 'package:election/state/snapshot_refresh.dart';
+
 import 'dart:io';
 
 import 'package:dio/dio.dart' as dio;
@@ -66,6 +68,8 @@ class UserController extends GetxController {
 
   @override
   void onClose() {
+    invalidatePendingProfile();
+    fetchState.reset();
     phoneController.dispose();
     bioController.dispose();
     super.onClose();
@@ -159,6 +163,10 @@ class UserController extends GetxController {
     }
   }
 
+  int _profileGeneration = 0;
+
+  /// A confirmed mutation supersedes every earlier profile read.
+  void invalidatePendingProfile() => _profileGeneration++;
   Future<void>? _profileInFlight;
   DateTime? _profileLoadedAt;
 
@@ -188,31 +196,41 @@ class UserController extends GetxController {
     return f;
   }
 
-  final errorKey = RxnString();
+  final fetchState = SnapshotRefresh();
+  RxnString get errorKey => fetchState.error;
 
   Future<void> _loadUserProfile() async {
     final epoch = SessionEpoch.value;
+    final generation = ++_profileGeneration;
     errorKey.value = null;
     try {
       // Only the very first load blocks the UI with a loader.
-      _isLoading.value = userInfo.value == null;
+      fetchState.begin(hasData: userInfo.value != null);
+      _isLoading.value = fetchState.loading.value;
 
       // The profile never depends on push notifications: no device
       // identifier is sent here. Registration is a separate best-effort step
       // (`PushRegistration`) that runs after the profile has loaded.
       final res = await Api.getApi(path: Paths.user);
 
-      if (epoch != SessionEpoch.value) return; // previous account's response
+      if (epoch != SessionEpoch.value || generation != _profileGeneration) {
+        return; // obsolete context
+      }
       final data = res.data is Map ? res.data["data"] : null;
       if (data is Map) {
         userInfo.value = VotersModel.fromJson(Map<String, dynamic>.from(data));
         _profileLoadedAt = DateTime.now();
+        fetchState.succeed();
       } else {
         throw ApiException('INVALID_RESPONSE');
       }
     } catch (e) {
-      if (epoch != SessionEpoch.value) return;
+      if (epoch != SessionEpoch.value || generation != _profileGeneration) {
+        return;
+      }
       final ex = Api.toApiException(e);
+      fetchState.fail(ex, hasData: userInfo.value != null);
+      // Mutation outcome checks require the failed forced-profile read to stay explicit.
       errorKey.value = ex.message;
       debugPrint('getUserProfile error: status=${ex.status} key=${ex.message}');
       // Transient failures (offline, 429, 5xx) keep the last known profile.
@@ -225,11 +243,16 @@ class UserController extends GetxController {
         Api.showApiError(ex);
       }
     } finally {
-      if (epoch == SessionEpoch.value) _isLoading.value = false;
+      if (epoch == SessionEpoch.value && generation == _profileGeneration) {
+        fetchState.finish();
+        _isLoading.value = false;
+      }
     }
   }
 
   void resetSession() {
+    _profileGeneration++;
+    fetchState.reset();
     _profileInFlight = null;
     _isLoading.value = false;
     _userFound.value = false;
@@ -339,6 +362,7 @@ class UserController extends GetxController {
         _avatarUpload = null;
         _cvUpload = null;
 
+        invalidatePendingProfile();
         // Keep the cached profile in step with what was just saved, so the
         // screen still shows it if the confirming reload below fails (rate
         // limit, offline) instead of reverting to the previous values.

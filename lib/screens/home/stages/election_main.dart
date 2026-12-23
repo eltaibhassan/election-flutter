@@ -15,6 +15,7 @@ import 'package:election/screens/home/stages/stages/01_voter_list_display_object
 import 'package:election/utils/constants/stage.dart';
 import 'package:election/utils/widget/blank_screen_center.dart';
 import 'package:election/utils/widget/header.dart';
+import 'package:election/utils/widget/platform_restricted.dart';
 import 'package:election/utils/widget/shimmer_list.dart';
 import 'package:election/utils/widget/stage_attendance_guard.dart';
 import 'package:material_ui/material_ui.dart';
@@ -73,7 +74,9 @@ class _ElectionMainState extends State<ElectionMain> {
           body: Obx(() {
             return ElectionSettingController.instance.isLoading
                 ? const LoadingList()
-                : buildSettingLoading();
+                // No stage list or action mounts on a platform the election
+                // does not allow; the account header above stays usable.
+                : PlatformRestrictionGate(child: buildSettingLoading());
           }),
         );
       }),

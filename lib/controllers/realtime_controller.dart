@@ -85,6 +85,14 @@ class RealtimeController extends GetxController with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _workers.add(ever(UserController.instance.userInfo, (_) => _sync()));
     _workers.add(ever(AuthenController.instance.uid, (_) => _sync()));
+    if (Get.isRegistered<ElectionSettingController>()) {
+      _workers.add(
+        ever(
+          ElectionSettingController.instance.platformRestricted,
+          (_) => _platformChanged(),
+        ),
+      );
+    }
     _armSafety();
     _sync();
   }
@@ -126,6 +134,22 @@ class RealtimeController extends GetxController with WidgetsBindingObserver {
     if (_identity.isNotEmpty && !_background) unawaited(_connect());
   }
 
+  bool get _platformRestricted =>
+      Get.isRegistered<ElectionSettingController>() &&
+      ElectionSettingController.instance.platformRestricted.value;
+
+  /// A prohibited platform opens no stream (the server would reject it), so no
+  /// reconnection loop; a stream opens again once the ordinary settings refresh
+  /// reports that the platform is allowed.
+  void _platformChanged() {
+    if (_platformRestricted) {
+      _stop();
+    } else if (_identity.isNotEmpty && !_background && _cancel == null) {
+      _attempts = 0;
+      unawaited(_connect());
+    }
+  }
+
   void _stop() {
     _generation++;
     _cancel?.cancel();
@@ -164,7 +188,13 @@ class RealtimeController extends GetxController with WidgetsBindingObserver {
   }
 
   Future<void> _connect() async {
-    if (_background || _identity.isEmpty || isClosed || _cancel != null) return;
+    if (_background ||
+        _identity.isEmpty ||
+        isClosed ||
+        _cancel != null ||
+        _platformRestricted) {
+      return;
+    }
     final generation = _generation;
     final epoch = SessionEpoch.value;
     final cancel = _cancel = CancelToken();
@@ -253,9 +283,15 @@ class RealtimeController extends GetxController with WidgetsBindingObserver {
       final status = error.response?.statusCode;
       unauthorized = unauthorized || status == 401 || status == 403;
       if (status == 404) delayMs = RealtimeConfig.disabledRetryMs(_random);
+      // A platform denial is not an authentication failure: it shows the
+      // restriction screen (through the settings controller) and never
+      // triggers an identity refresh or a reconnection.
+      final platformDenied = status == 403 && await Api.isPlatformDenied(error);
       if (unauthorized && current()) {
         state.value = RealtimeConnectionState.unauthorized;
-        unawaited(UserController.instance.getUserProfile(force: true));
+        if (!platformDenied) {
+          unawaited(UserController.instance.getUserProfile(force: true));
+        }
       }
     } catch (_) {
       // Existing controllers keep their REST refresh behavior.

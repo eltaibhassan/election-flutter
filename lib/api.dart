@@ -1,5 +1,7 @@
 // ignore_for_file: avoid_print
 
+import 'dart:convert';
+
 import 'package:election/api_error.dart';
 import 'package:election/api_client.dart';
 import 'package:election/app_check.dart';
@@ -87,6 +89,10 @@ class ApiException implements Exception {
 class Api {
   static void Function()? onAttendanceRequired;
 
+  /// Called with the election's access mode when a protected request is
+  /// rejected with `VOTER_PLATFORM_NOT_ALLOWED`.
+  static void Function(String? mode)? onPlatformRestricted;
+
   static ApiException toApiException(dynamic e) {
     if (e is ApiException) return e;
     if (e is dio.DioException) {
@@ -96,6 +102,10 @@ class Api {
           (parsed.code == 'ATTENDANCE_REQUIRED' ||
               parsed.messageKey == 'attend_required')) {
         onAttendanceRequired?.call();
+      }
+      if ((requestEpoch == null || requestEpoch == SessionEpoch.value) &&
+          parsed.code == 'VOTER_PLATFORM_NOT_ALLOWED') {
+        onPlatformRestricted?.call(parsed.fields['voterAccessMode']);
       }
       return ApiException(
         parsed.messageKey,
@@ -112,6 +122,33 @@ class Api {
       );
     }
     return ApiException('unknown_error_occurred', indeterminate: true);
+  }
+
+  /// A rejected realtime stream carries its error as an unread byte stream, so
+  /// the machine code is read here (bounded). True for a platform denial,
+  /// which the caller must not treat as an authentication failure.
+  static Future<bool> isPlatformDenied(dio.DioException error) async {
+    try {
+      final data = error.response?.data;
+      Object? body = data;
+      if (data is dio.ResponseBody) {
+        final bytes = <int>[];
+        await for (final chunk in data.stream) {
+          if (bytes.length < 4096) bytes.addAll(chunk);
+        }
+        body = jsonDecode(utf8.decode(bytes.take(4096).toList()));
+      }
+      final err = body is Map ? body['error'] : null;
+      final code = err is Map ? err['code'] : null;
+      if (code != 'VOTER_PLATFORM_NOT_ALLOWED') return false;
+      final fields = err is Map ? err['fields'] : null;
+      onPlatformRestricted?.call(
+        fields is Map ? fields['voterAccessMode']?.toString() : null,
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   static const _requestEpoch = 'sessionEpoch';
@@ -140,6 +177,8 @@ class Api {
   static void showApiError(dynamic e) {
     final ex = toApiException(e);
     if (ex.message == 'REQUEST_CANCELLED') return;
+    // The restriction screen already explains it: no toast per background request.
+    if (ex.kind == ApiErrorKind.platformRestricted) return;
     final key = ex.message.trim().isEmpty
         ? 'unknown_error_occurred'
         : ex.message;

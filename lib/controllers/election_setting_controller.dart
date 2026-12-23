@@ -49,6 +49,13 @@ class ElectionSettingController extends GetxController
 
   int _receivedAt = DateTime.now().millisecondsSinceEpoch;
   final attendanceDenied = false.obs;
+
+  /// The election does not allow this platform (mobile) for voters. Set from
+  /// the server's settings snapshot or by a protected request rejected with
+  /// `VOTER_PLATFORM_NOT_ALLOWED`; it never signs the voter out. Recovery is
+  /// the ordinary settings refresh (resume, realtime event, the existing
+  /// 15 s fallback while no stream is connected): no extra timer.
+  final platformRestricted = false.obs;
   final fetchState = SnapshotRefresh();
   RxnString get errorKey => fetchState.error;
   Timer? _accessRefresh;
@@ -81,6 +88,16 @@ class ElectionSettingController extends GetxController
     super.onInit();
     WidgetsBinding.instance.addObserver(this);
     Api.onAttendanceRequired = markAttendanceDenied;
+    Api.onPlatformRestricted = markPlatformRestricted;
+  }
+
+  void markPlatformRestricted(String? mode) {
+    _accessVersion++;
+    platformRestricted.value = true;
+    // The settings route stays available on a prohibited platform and returns
+    // only the access status: take the authoritative snapshot (and purge cached
+    // electoral data) without waiting for the next cycle.
+    unawaited(getElectionSettings());
   }
 
   @override
@@ -100,6 +117,9 @@ class ElectionSettingController extends GetxController
     WidgetsBinding.instance.removeObserver(this);
     if (Api.onAttendanceRequired == markAttendanceDenied) {
       Api.onAttendanceRequired = null;
+    }
+    if (Api.onPlatformRestricted == markPlatformRestricted) {
+      Api.onPlatformRestricted = null;
     }
     super.onClose();
   }
@@ -121,6 +141,7 @@ class ElectionSettingController extends GetxController
     _accessRefresh?.cancel();
     _accessRefresh = null;
     attendanceDenied.value = false;
+    platformRestricted.value = false;
     _electionSettings.value = null;
     _isLoading.value = false;
     errorKey.value = null;
@@ -184,6 +205,7 @@ class ElectionSettingController extends GetxController
           _receivedAt = DateTime.now().millisecondsSinceEpoch;
           _electionSettings.value = next;
           attendanceDenied.value = false;
+          platformRestricted.value = next.platformRestricted;
           if (previous != null &&
               (previous.id != next.id ||
                   previous.stageAccess?.stage?.name !=

@@ -8,6 +8,7 @@ import 'package:election/utils/widget/api_failure.dart';
 import 'package:election/controllers/notity_controller.dart';
 import 'package:election/models/notification.dart';
 import 'package:election/utils/widget/header.dart';
+import 'package:election/utils/widget/platform_restricted.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 
@@ -37,47 +38,50 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         appBar: MyAppHeader(title: "التنبيهات".tr, width: size.width),
 
         // appBar: AppBar(title: const Text('التنبيهات'), centerTitle: true),
-        body: Obx(() {
-          final isLoading = controller.isLoading;
-          final items = controller.notifications?.data ?? <NotificationModel>[];
+        body: PlatformRestrictionGate(
+          child: Obx(() {
+            final isLoading = controller.isLoading;
+            final items =
+                controller.notifications?.data ?? <NotificationModel>[];
 
-          if (isLoading && items.isEmpty) {
-            return const _NotificationsLoadingView();
-          }
+            if (isLoading && items.isEmpty) {
+              return const _NotificationsLoadingView();
+            }
 
-          if (controller.errorKey.value != null) {
-            return ApiFailure(
-              message: controller.errorKey.value!,
-              onRetry: controller.getNotifications,
-            );
-          }
+            if (controller.errorKey.value != null) {
+              return ApiFailure(
+                message: controller.errorKey.value!,
+                onRetry: controller.getNotifications,
+              );
+            }
 
-          return RefreshIndicator(
-            onRefresh: () async {
-              await controller.getNotifications();
-            },
-            child: items.isEmpty
-                ? const _NotificationsEmptyView()
-                : Column(
-                    children: [
-                      _NotificationsSummaryBar(items: items),
-                      Expanded(
-                        child: ListView.separated(
-                          physics: const AlwaysScrollableScrollPhysics(),
-                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-                          itemCount: items.length,
-                          separatorBuilder: (_, _) =>
-                              const SizedBox(height: 10),
-                          itemBuilder: (_, index) {
-                            final item = items[index];
-                            return _NotificationTile(item: item);
-                          },
+            return RefreshIndicator(
+              onRefresh: () async {
+                await controller.getNotifications();
+              },
+              child: items.isEmpty
+                  ? const _NotificationsEmptyView()
+                  : Column(
+                      children: [
+                        _NotificationsSummaryBar(items: items),
+                        Expanded(
+                          child: ListView.separated(
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                            itemCount: items.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(height: 10),
+                            itemBuilder: (_, index) {
+                              final item = items[index];
+                              return _NotificationTile(item: item);
+                            },
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
-          );
-        }),
+                      ],
+                    ),
+            );
+          }),
+        ),
       ),
     );
   }

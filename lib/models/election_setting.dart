@@ -6,6 +6,43 @@ int _asInt(dynamic v, [int fallback = 0]) =>
 
 bool _asBool(dynamic v, bool fallback) => v is bool ? v : fallback;
 
+/// Platforms voters may use (`voterAccessMode`). An election stored without
+/// the field, or a payload from an older backend, reads as [both].
+enum VoterAccessMode {
+  both,
+  web,
+  mobile;
+
+  static VoterAccessMode fromJson(dynamic value) {
+    switch (value?.toString()) {
+      case 'web':
+        return VoterAccessMode.web;
+      case 'mobile':
+        return VoterAccessMode.mobile;
+      default:
+        return VoterAccessMode.both;
+    }
+  }
+
+  String toJson() => name;
+}
+
+/// The server's decision for the platform this app was verified as
+/// (Firebase App Check). It is a status for the UI, never a permission the
+/// client grants itself: the API rejects prohibited requests regardless.
+class PlatformAccessModel {
+  final bool allowed;
+  final int checkedAt;
+
+  const PlatformAccessModel({required this.allowed, this.checkedAt = 0});
+
+  factory PlatformAccessModel.fromJson(Map<String, dynamic> json) =>
+      PlatformAccessModel(
+        allowed: json['allowed'] != false,
+        checkedAt: _asInt(json['checkedAt']),
+      );
+}
+
 class StageModel {
   final String name;
   final int startDate;
@@ -80,6 +117,10 @@ class ElectionSettingModel {
   final int delegationStartDate;
   final int maxDelegationsPerVoter;
 
+  /// Platforms voters may use, and the server's decision for this app.
+  final VoterAccessMode voterAccessMode;
+  final PlatformAccessModel? platformAccess;
+
   /// Voter specific, computed on the server: whether the "Delegate a Voter"
   /// button may be shown right now.
   final DelegationSnapshot delegation;
@@ -107,8 +148,17 @@ class ElectionSettingModel {
     this.enableDelegation = false,
     this.delegationStartDate = 0,
     this.maxDelegationsPerVoter = 0,
+    this.voterAccessMode = VoterAccessMode.both,
+    this.platformAccess,
     this.delegation = const DelegationSnapshot(),
   });
+
+  /// This app is a mobile client: the election's `web` mode excludes it. The
+  /// server's verified decision wins; the stored mode is the fallback for
+  /// payloads that carry none.
+  bool get platformRestricted => platformAccess != null
+      ? !platformAccess!.allowed
+      : voterAccessMode == VoterAccessMode.web;
 
   factory ElectionSettingModel.fromJson(Map<String, dynamic> json) {
     final stagesJson = (json['stages'] as List?) ?? const [];
@@ -146,6 +196,12 @@ class ElectionSettingModel {
       enableDelegation: _asBool(json['enableDelegation'], false),
       delegationStartDate: _asInt(json['delegationStartDate']),
       maxDelegationsPerVoter: _asInt(json['maxDelegationsPerVoter']),
+      voterAccessMode: VoterAccessMode.fromJson(json['voterAccessMode']),
+      platformAccess: json['platformAccess'] is Map
+          ? PlatformAccessModel.fromJson(
+              Map<String, dynamic>.from(json['platformAccess'] as Map),
+            )
+          : null,
       delegation: DelegationSnapshot.fromJson(json['delegation']),
     );
   }
@@ -173,6 +229,7 @@ class ElectionSettingModel {
       'enableDelegation': enableDelegation,
       'delegationStartDate': delegationStartDate,
       'maxDelegationsPerVoter': maxDelegationsPerVoter,
+      'voterAccessMode': voterAccessMode.toJson(),
     };
   }
 

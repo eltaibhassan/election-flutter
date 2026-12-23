@@ -9,6 +9,11 @@ enum ApiErrorKind {
   authentication,
   appCheck,
   attendance,
+
+  /// The election does not allow this platform for voters. Not an
+  /// authentication, attendance or permission failure: never refresh the
+  /// ID token or sign out because of it.
+  platformRestricted,
   business,
   validation,
   rateLimited,
@@ -163,6 +168,8 @@ const codeMessageKeys = <String, String>{
   'RESULTS_NOT_PUBLISHED': 'results_not_published',
   'APP_CHECK_REQUIRED': 'app_check_failed',
   'APP_CHECK_INVALID': 'app_check_failed',
+  'VOTER_PLATFORM_NOT_ALLOWED': 'voter_platform_not_allowed',
+  'VOTER_PLATFORM_UNVERIFIED': 'voter_platform_unverified',
   // Delegations (election-backend `_core/delegation-rules.ts`).
   'DELEGATION_DISABLED': 'delegation_disabled',
   'DELEGATION_NOT_STARTED': 'delegation_not_started',
@@ -212,6 +219,9 @@ ApiErrorKind apiErrorKind({
   if (messageKey == 'INVALID_RESPONSE') return ApiErrorKind.invalidResponse;
   if (code == 'APP_CHECK_REQUIRED' || code == 'APP_CHECK_INVALID') {
     return ApiErrorKind.appCheck;
+  }
+  if (code == 'VOTER_PLATFORM_NOT_ALLOWED') {
+    return ApiErrorKind.platformRestricted;
   }
   if (messageKey == 'attend_required') return ApiErrorKind.attendance;
   if (status == 429 || messageKey == 'RATE_LIMIT') {

@@ -23,6 +23,12 @@ Map<String, String> english = {
   "appeal_target_invalid": "An objection cannot be submitted for this member.",
   "poll_already_answered": "You have already answered this poll.",
   "app_check_failed": "This copy of the app could not be verified. Update the app from the official store and try again.",
+  "voter_platform_not_allowed":
+      "This platform is not allowed for this election.",
+  "voter_platform_unverified": "The platform could not be verified. Update the app from the official store and try again.",
+  "platform_web_only_title": "Participation through the website only",
+  "platform_web_only_message": "The election committee has restricted participation in this election to the Intikhab website.",
+  "platform_open_website": "Open Intikhab website",
   "rate_limit_retry_after":
       "Too many requests. Please try again in @seconds seconds.",
   'cv_required': 'Upload your CV before confirming your nomination.',

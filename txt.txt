@@ -9,3 +9,4 @@ real time
 language => Done
 
 action for voters it self
+flutter build appbundle

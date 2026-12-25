@@ -259,4 +259,83 @@ void main() {
       await stream.close();
     },
   );
+  Map<String, dynamic> general({
+    String election = 'cccccccccccccccccccccccc',
+  }) => {
+    'pushVersion': '1',
+    'type': 'general',
+    'route': 'notifications',
+    'notificationId': 'eeeeeeeeeeeeeeeeeeeeeeee',
+    'electionId': election,
+    'title': 'إعلان',
+    'body': 'للجميع',
+    'title_en': 'Notice',
+    'body_en': 'For everyone',
+  };
+
+  test('a general notice displays signed out and signed in, once', () async {
+    uid = null;
+    await service.receive(general());
+    uid = 'account-a';
+    await service.receive(general());
+    expect(displayed, ['إعلان: للجميع']);
+    expect(receipts, ['general:eeeeeeeeeeeeeeeeeeeeeeee']);
+    expect(cancelled, isEmpty);
+  });
+
+  group('general and generic taps', () {
+    late int inbox;
+    late List<String> public;
+    late String? election;
+    late PushNotifications taps;
+    setUp(() {
+      inbox = 0;
+      public = [];
+      election = 'cccccccccccccccccccccccc';
+      taps = PushNotifications(
+        currentUid: () => uid,
+        canNavigate: () => true,
+        navigate: () => inbox++,
+        canNavigatePublic: () => true,
+        navigatePublic: (title, body) => public.add('$title: $body'),
+        electionId: () => election,
+        locale: () => 'en',
+        clearTray: () async {},
+      );
+    });
+    test('signed out: waits for the splash, then shows the text itself', () {
+      uid = null;
+      taps.onTap(general());
+      taps.endSession();
+      expect(public, isEmpty);
+      taps.launchFinished();
+      expect(public, ['Notice: For everyone']);
+      expect(inbox, 0);
+    });
+    test('signed in: the inbox, or the text for another election', () {
+      taps.rootReady();
+      taps.onTap(general());
+      expect((inbox, public.length), (1, 0));
+      election = 'ffffffffffffffffffffffff';
+      taps.endSession(preserveUid: uid);
+      taps.rootReady();
+      taps.onTap(general());
+      expect((inbox, public.length), (1, 1));
+    });
+    test('a generic private alert opens only a signed-in inbox', () {
+      final alert = <String, dynamic>{
+        'type': 'private',
+        'route': 'notifications',
+        'notificationId': 'aaaaaaaaaaaaaaaaaaaaaaaa',
+      };
+      uid = null;
+      taps.onTap(alert);
+      taps.launchFinished();
+      expect((inbox, public.length), (0, 0));
+      uid = 'account-a';
+      taps.rootReady();
+      taps.onTap(alert);
+      expect(inbox, 1);
+    });
+  });
 }

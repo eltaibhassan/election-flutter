@@ -1,0 +1,146 @@
+import 'dart:async';
+
+import 'package:election/push_registration.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/widgets.dart';
+import 'package:get_storage/get_storage.dart';
+
+/// Topic for general notifications (backend `BROADCAST_TOPIC`). Public content.
+const broadcastTopic = 'intikhab_all_users';
+
+/// Keeps this installation subscribed to [broadcastTopic], signed in or not.
+///
+/// A subscription belongs to the FCM token, so it is requested once per token:
+/// on first launch, after a token refresh and after logout replaces the token.
+class BroadcastSubscription with WidgetsBindingObserver {
+  BroadcastSubscription({
+    Future<String?> Function()? fetchToken,
+    Future<void> Function(String topic)? subscribe,
+    Future<void> Function()? deleteToken,
+    Stream<String> Function()? tokenRefreshes,
+    Object? Function(String key)? read,
+    Future<void> Function(String key, Object? value)? write,
+    bool Function()? signedIn,
+    this.retryDelays = const [
+      Duration(seconds: 20),
+      Duration(minutes: 2),
+      Duration(minutes: 10),
+    ],
+    this.timeout = const Duration(seconds: 15),
+  }) : _fetchToken = fetchToken ?? PushRegistration.firebaseToken,
+       _subscribe =
+           subscribe ??
+           ((topic) => FirebaseMessaging.instance.subscribeToTopic(topic)),
+       _deleteToken =
+           deleteToken ??
+           // ignore: deprecated_member_use
+           (() => FirebaseMessaging.instance.deleteToken()),
+       _tokenRefreshes =
+           tokenRefreshes ??
+           // ignore: deprecated_member_use
+           (() => FirebaseMessaging.instance.onTokenRefresh),
+       _read = read ?? ((key) => GetStorage().read(key)),
+       _write = write ?? ((key, value) => GetStorage().write(key, value)),
+       _signedIn =
+           signedIn ?? (() => FirebaseAuth.instance.currentUser != null);
+
+  static BroadcastSubscription instance = BroadcastSubscription();
+
+  static const subscribedKey = 'push_topic_token';
+  static const resetKey = 'push_token_reset_pending';
+
+  final Future<String?> Function() _fetchToken;
+  final Future<void> Function(String topic) _subscribe;
+  final Future<void> Function() _deleteToken;
+  final Stream<String> Function() _tokenRefreshes;
+  final Object? Function(String key) _read;
+  final Future<void> Function(String key, Object? value) _write;
+  final bool Function() _signedIn;
+  final List<Duration> retryDelays;
+  final Duration timeout;
+
+  Future<void> _queue = Future.value();
+  StreamSubscription<String>? _refreshSubscription;
+  Timer? _retryTimer;
+  int _failures = 0;
+  bool _started = false;
+
+  /// Safe to call repeatedly. Never throws.
+  Future<void> start() {
+    if (!_started) {
+      _started = true;
+      try {
+        _refreshSubscription = _tokenRefreshes().listen(
+          (_) => ensure(),
+          onError: (Object _) => debugPrint('Push topic refresh unavailable'),
+        );
+        WidgetsBinding.instance.addObserver(this);
+      } catch (e) {
+        debugPrint('Push topic setup unavailable: ${e.runtimeType}');
+      }
+    }
+    return ensure();
+  }
+
+  Future<void> ensure() => _enqueue(_ensure);
+
+  /// Logout replaces the token so that nothing addressed to the previous
+  /// account can reach this device; the new token is subscribed again. With
+  /// [tokenDeleted] false (offline) the replacement is retried later.
+  Future<void> afterLogout({required bool tokenDeleted}) => _enqueue(() async {
+    await _write(subscribedKey, null);
+    if (!tokenDeleted) await _write(resetKey, true);
+    await _ensure();
+  });
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) ensure();
+  }
+
+  Future<void> _enqueue(Future<void> Function() operation) {
+    final next = _queue.then((_) => operation()).catchError((Object e) {
+      debugPrint('Push topic subscription unavailable: ${e.runtimeType}');
+      _scheduleRetry();
+    });
+    _queue = next;
+    return next;
+  }
+
+  Future<void> _ensure() async {
+    if (_read(resetKey) == true) {
+      // A signed-in account takes ownership of the token when it registers,
+      // so only a signed-out installation still needs a new one.
+      if (!_signedIn()) {
+        await _deleteToken().timeout(timeout);
+        await _write(subscribedKey, null);
+      }
+      await _write(resetKey, null);
+    }
+    final token = await _fetchToken().timeout(timeout);
+    if (token == null || token.isEmpty) {
+      _scheduleRetry(); // e.g. the APNs token has not arrived yet
+      return;
+    }
+    if (_read(subscribedKey) != token) {
+      await _subscribe(broadcastTopic).timeout(timeout);
+      await _write(subscribedKey, token);
+    }
+    _failures = 0;
+    _retryTimer?.cancel();
+  }
+
+  void _scheduleRetry() {
+    if (_failures >= retryDelays.length) return;
+    _retryTimer?.cancel();
+    _retryTimer = Timer(retryDelays[_failures++], ensure);
+  }
+
+  @visibleForTesting
+  Future<void> dispose() async {
+    _retryTimer?.cancel();
+    if (_started) WidgetsBinding.instance.removeObserver(this);
+    await _refreshSubscription?.cancel();
+  }
+}

@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:election/api.dart';
 import 'package:election/push_registration.dart';
+import 'package:election/push_topic.dart';
 import 'package:election/push_notifications.dart';
 import 'package:election/remote_file.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -434,20 +435,22 @@ class AuthenController extends GetxController {
     }
     _phoneRequestVersion++;
     isRequestingCode.value = false;
+    var tokenDeleted = false;
     try {
       // Invalidates this installation's FCM token, so an identifier left on
       // the backend (failed or offline deregistration) cannot be delivered.
-      await FirebaseMessaging.instance
-          .setAutoInitEnabled(false)
-          .timeout(const Duration(seconds: 2))
-          .catchError((Object _) {});
       // ignore: deprecated_member_use
       await FirebaseMessaging.instance.deleteToken().timeout(
         const Duration(seconds: 8),
       );
+      tokenDeleted = true;
     } catch (_) {
       debugPrint('Push token cleanup unavailable');
     }
+    // General notifications continue after logout, on a fresh token.
+    unawaited(
+      BroadcastSubscription.instance.afterLogout(tokenDeleted: tokenDeleted),
+    );
     try {
       await AwesomeNotifications().cancelAll();
     } catch (_) {

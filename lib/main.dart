@@ -1,11 +1,16 @@
+import 'dart:async';
+
 import 'package:election/app_check.dart';
 import 'package:election/controllers/notification.dart';
 import 'package:election/push_notifications.dart';
+import 'package:election/push_registration.dart';
+import 'package:election/push_topic.dart';
 import 'package:election/enjection.dart';
 import 'package:election/firebase_options.dart';
 import 'package:election/screens/landing/splash_screen.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart'
     show GlobalCupertinoLocalizations;
@@ -69,6 +74,13 @@ void main() async {
     debugPrint('Push setup unavailable');
   }
   runApp(const MyApp());
+  // General notifications reach every installation, signed in or not.
+  if (!kIsWeb) {
+    unawaited(BroadcastSubscription.instance.start());
+    unawaited(
+      PushRegistration.requestPermission().catchError((Object _) => false),
+    );
+  }
 }
 
 class MyApp extends StatelessWidget {

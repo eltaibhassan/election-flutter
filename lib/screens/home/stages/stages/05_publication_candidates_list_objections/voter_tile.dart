@@ -152,8 +152,8 @@ class _TrailingActions extends StatelessWidget {
             iconColor: Colors.red.shade600,
             onTap: () => showAppealBottomSheet(
               context,
-              type: AppealType.member,
-              title: "appeal_member".tr,
+              type: AppealType.candidate,
+              title: "appeal_candidate".tr,
               filedAgainst: voter.id,
             ),
           ),
@@ -162,118 +162,3 @@ class _TrailingActions extends StatelessWidget {
     );
   }
 }
-
-// class _ContentSection extends StatelessWidget {
-//   final VotersModel voter;
-//   const _ContentSection({required this.voter});
-
-//   @override
-//   Widget build(BuildContext context) {
-//     final theme = Theme.of(context);
-
-//     return Column(
-//       crossAxisAlignment: CrossAxisAlignment.start,
-//       children: [
-//         const SizedBox(height: 5),
-//         Text(
-//           voter.fullName,
-//           maxLines: 2,
-//           overflow: TextOverflow.ellipsis,
-//           style: theme.textTheme.titleMedium?.copyWith(
-//             fontWeight: FontWeight.w800,
-//             height: 1.2,
-//           ),
-//         ),
-//         SizedBox(height: 3),
-//         Column(
-//           mainAxisSize: MainAxisSize.min,
-//           crossAxisAlignment: CrossAxisAlignment.start,
-//           children: [_buildNominatedButton(context, voter)],
-//         ),
-//       ],
-//     );
-//   }
-// }
-
-// Widget _buildNominatedButton(BuildContext context, VotersModel voter) {
-//   if (voter.vCandidateStatus == VCandidateStatus.confirmed) {
-//     return MyElevatedButton(
-//       vpadding: 2,
-//       iconData: Icons.error_outline,
-//       onPressed: () => showAppealBottomSheet(
-//         context,
-//         type: AppealType.candidate,
-//         title: "appeal".tr,
-//         filedAgainst: voter.id,
-//       ),
-//       lable: 'appeal'.tr,
-//     );
-//   }
-
-//   return SizedBox.shrink();
-// }
-
-// //   @override
-// //   Widget build(BuildContext context) {
-// //     final size = MediaQuery.of(context).size;
-
-// //     final bg = _isLight
-// //         ? const LinearGradient(
-// //             begin: Alignment.topLeft,
-// //             end: Alignment.bottomRight,
-// //             colors: [Color(0xFFF8FAFF), Color(0xFFEFF5FF)],
-// //           )
-// //         : const LinearGradient(
-// //             begin: Alignment.topLeft,
-// //             end: Alignment.bottomRight,
-// //             colors: [Color(0xFF101318), Color(0xFF161B22)],
-// //           );
-
-// //     return AnimatedContainer(
-// //       duration: const Duration(milliseconds: 200),
-// //       curve: Curves.easeInOut,
-// //       decoration: BoxDecoration(
-// //         gradient: bg,
-// //         borderRadius: BorderRadius.circular(myRadius),
-// //         border: Border.all(
-// //           color: _isLight ? const Color(0xFFE3E8EF) : const Color(0xFF232B36),
-// //           width: 1,
-// //         ),
-// //         boxShadow: [
-// //           BoxShadow(
-// //             color: _isLight ? const Color(0x1A000000) : const Color(0x66000000),
-// //             blurRadius: 10,
-// //             offset: const Offset(0, 6),
-// //           ),
-// //         ],
-// //       ),
-// //       padding: const EdgeInsets.all(7),
-// //       child: Row(
-// //         crossAxisAlignment: CrossAxisAlignment.center,
-// //         children: [
-// //           VoterAvatar(imageUrl: voter.photo, size: size.width * .16),
-// //           const SizedBox(width: 12),
-// //           Expanded(
-// //             child: Column(
-// //               crossAxisAlignment: CrossAxisAlignment.start,
-// //               children: [
-// //                 Text(
-// //                   voter.fullName,
-// //                   maxLines: 1,
-// //                   overflow: TextOverflow.ellipsis,
-// //                   style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-// //                     fontSize: size.width * .05,
-// //                     fontWeight: FontWeight.w500,
-// //                     height: 1.1,
-// //                   ),
-// //                 ),
-// //                 SizedBox(height: 8),
-// //                 _buildNominatedButton(context, voter),
-// //               ],
-// //             ),
-// //           ),
-// //           const SizedBox(width: 8),
-// //         ],
-// //       ),
-// //     );
-// //   }

@@ -45,7 +45,7 @@ class PushRegistration with WidgetsBindingObserver {
       Duration(minutes: 10),
     ],
     this.requestTimeout = const Duration(seconds: 8),
-  }) : _fetchToken = fetchToken ?? _firebaseToken,
+  }) : _fetchToken = fetchToken ?? firebaseToken,
        _prepare =
            prepare ??
            (fetchToken == null ? _firebasePrepare : () async => true),
@@ -213,6 +213,7 @@ class PushRegistration with WidgetsBindingObserver {
     }
     _deviceToken = value;
     if (_registeredToken == value && _registeredEpoch == epoch) return;
+    final replaced = _registeredEpoch == epoch ? _registeredToken : null;
     try {
       await _put(value, identifierType).timeout(requestTimeout);
       if (!_current(epoch)) return;
@@ -221,6 +222,15 @@ class PushRegistration with WidgetsBindingObserver {
       _failures = 0;
       _retryTimer?.cancel();
       _retryTimer = null;
+      // The account may have several devices, so the replaced identifier is
+      // removed explicitly. Best effort: the sender prunes dead ones too.
+      if (replaced != null) {
+        try {
+          await _delete(replaced, identifierType).timeout(requestTimeout);
+        } catch (e) {
+          debugPrint('Push replaced identifier cleanup: ${_describe(e)}');
+        }
+      }
     } catch (e) {
       if (!_current(epoch)) return;
       debugPrint('Push registration failed: ${_describe(e)}');
@@ -271,7 +281,19 @@ class PushRegistration with WidgetsBindingObserver {
   // comment for why this release keeps them.
   static bool _legacyTopicRemoved = false;
 
-  static Future<bool> _firebasePrepare() async {
+  static Future<bool>? _permissionRequest;
+
+  /// Asks for the notification permission once per installation and reports
+  /// whether notifications may be shown. Concurrent callers share one dialog.
+  static Future<bool> requestPermission() {
+    return _permissionRequest ??= _requestPermission().whenComplete(
+      () => _permissionRequest = null,
+    );
+  }
+
+  static Future<bool> _firebasePrepare() => requestPermission();
+
+  static Future<bool> _requestPermission() async {
     final messaging = FirebaseMessaging.instance;
     var settings = await messaging.getNotificationSettings();
     final storage = GetStorage();
@@ -289,7 +311,8 @@ class PushRegistration with WidgetsBindingObserver {
         settings.authorizationStatus == AuthorizationStatus.provisional;
   }
 
-  static Future<String?> _firebaseToken() async {
+  /// This installation's FCM token, or null while iOS has no APNs token.
+  static Future<String?> firebaseToken() async {
     final messaging = FirebaseMessaging.instance;
     // Re-enable registration after logout before waiting for APNs: the iOS
     // plugin skips APNs registration at cold start while auto-init is off.

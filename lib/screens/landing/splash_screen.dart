@@ -2,6 +2,7 @@ import 'package:election/controllers/app_setting_controller.dart';
 import 'package:election/utils/widget/api_failure.dart';
 import 'package:election/controllers/auth_rep.dart';
 import 'package:election/screens/home/root_screen.dart';
+import 'package:election/push_notifications.dart';
 import 'package:election/screens/landing/wellcome_page.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
@@ -32,6 +33,7 @@ class _SplashScreenState extends State<SplashScreen> {
   @override
   void initState() {
     super.initState();
+    PushNotifications.instance.launchStarted();
     final controller = VideoPlayerController.asset('assets/videos/riding.mp4');
     _controller = controller;
     // The clip (4.56 s) ends before the 5 s splash. On completion
@@ -100,6 +102,9 @@ class _SplashScreenState extends State<SplashScreen> {
     } else {
       Get.offAll(() => const WelcomeScreen());
     }
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => PushNotifications.instance.launchFinished(),
+    );
   }
 
   @override

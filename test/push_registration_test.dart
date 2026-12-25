@@ -105,13 +105,19 @@ void main() {
     },
   );
 
-  test('token rotation registers the new identifier', () async {
-    await service.activate();
-    refreshes.add('device-token-2');
-    await settle();
-    expect(backend.calls.last, 'PUT fcm_token device-token-2');
-    expect(backend.owners['device-token-2'], 'account-a');
-  });
+  test(
+    'token rotation registers the new identifier and drops the old',
+    () async {
+      await service.activate();
+      refreshes.add('device-token-2');
+      await settle();
+      expect(backend.calls.sublist(1), [
+        'PUT fcm_token device-token-2',
+        'DELETE fcm_token device-token-1',
+      ]);
+      expect(backend.owners, {'device-token-2': 'account-a'});
+    },
+  );
 
   test('no identifier (permission denied, no APNs token, no Firebase) '
       'never throws and registers once one appears', () async {

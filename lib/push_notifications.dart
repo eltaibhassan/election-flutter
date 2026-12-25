@@ -4,19 +4,24 @@ import 'package:awesome_notifications/awesome_notifications.dart';
 import 'package:election/controllers/notification.dart';
 import 'package:election/controllers/user_controller.dart';
 import 'package:election/screens/more/notification.dart';
+import 'package:election/screens/more/public_notification.dart';
 import 'package:election/utils/constants/text_strings.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:flutter/widgets.dart';
+import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
 
-/// Versioned payload. Only the authenticated inbox is an allowed push route.
+/// Versioned payload. Only the authenticated inbox (or, for a general notice,
+/// a read-only view of its own text) is an allowed push route.
 class PushEnvelope {
   PushEnvelope._(this.data);
   final Map<String, String> data;
-  String get uid => data['uid']!;
-  String get key => '$uid:${data['notificationId']}';
+
+  /// General notices are public and belong to no account.
+  bool get isGeneral => data['type'] == 'general';
+  String? get uid => isGeneral ? null : data['uid'];
+  String get key => '${uid ?? 'general'}:${data['notificationId']}';
   // Stable across processes; notifications no longer all overwrite ID 123.
   int get localId {
     var value = 0;
@@ -26,26 +31,46 @@ class PushEnvelope {
     return value == 0 ? 1 : value;
   }
 
-  String title(String locale) => data['title_$locale'] ?? data['title']!;
-  String body(String locale) => data['body_$locale'] ?? data['body']!;
+  String title(String locale) => data['title_$locale'] ?? data['title'] ?? '';
+  String body(String locale) => data['body_$locale'] ?? data['body'] ?? '';
+
+  static final _objectId = RegExp(r'^[a-fA-F0-9]{24}$');
+
+  static Map<String, String> _strings(Map<String, dynamic> input) => {
+    for (final entry in input.entries)
+      if (entry.value is String) entry.key: entry.value as String,
+  };
 
   static PushEnvelope? parse(Map<String, dynamic> input) {
-    final data = <String, String>{};
-    for (final entry in input.entries) {
-      if (entry.value is String) data[entry.key] = entry.value as String;
-    }
-    final objectId = RegExp(r'^[a-fA-F0-9]{24}$');
+    final data = _strings(input);
     if (data['pushVersion'] != '1' ||
         data['route'] != 'notifications' ||
-        (data['uid'] ?? '').isEmpty ||
-        !objectId.hasMatch(data['notificationId'] ?? '') ||
-        !objectId.hasMatch(data['voterId'] ?? '') ||
-        !objectId.hasMatch(data['electionId'] ?? '') ||
+        !_objectId.hasMatch(data['notificationId'] ?? '') ||
         (data['title'] ?? '').trim().isEmpty ||
         (data['body'] ?? '').trim().isEmpty) {
       return null;
     }
+    if (data['type'] != 'general' &&
+        ((data['uid'] ?? '').isEmpty ||
+            !_objectId.hasMatch(data['voterId'] ?? '') ||
+            !_objectId.hasMatch(data['electionId'] ?? ''))) {
+      return null;
+    }
     return PushEnvelope._(data);
+  }
+
+  /// A tapped private alert without account data (the server still held this
+  /// installation as an older build). It can only open the signed-in inbox.
+  static PushEnvelope? genericAlert(Map<String, dynamic> input, String? uid) {
+    final data = _strings(input);
+    if (uid == null ||
+        data.containsKey('pushVersion') ||
+        data['type'] != 'private' ||
+        data['route'] != 'notifications' ||
+        !_objectId.hasMatch(data['notificationId'] ?? '')) {
+      return null;
+    }
+    return PushEnvelope._({...data, 'uid': uid});
   }
 }
 
@@ -74,14 +99,15 @@ class PushDisplay {
     if (envelope == null) return Future.value();
     final next = _queue
         .then((_) async {
-          if (envelope.uid != currentUid() || seen(envelope.key)) return;
-          if (!await allowed() || envelope.uid != currentUid()) return;
+          bool foreign() => !envelope.isGeneral && envelope.uid != currentUid();
+          if (foreign() || seen(envelope.key)) return;
+          if (!await allowed() || foreign()) return;
           await display(
             envelope,
             envelope.title(locale()),
             envelope.body(locale()),
           );
-          if (envelope.uid != currentUid()) {
+          if (foreign()) {
             await cancel(envelope.localId);
             return;
           }
@@ -98,6 +124,10 @@ class PushNotifications {
     String? Function()? currentUid,
     bool Function()? canNavigate,
     void Function()? navigate,
+    bool Function()? canNavigatePublic,
+    void Function(String title, String body)? navigatePublic,
+    String? Function()? electionId,
+    String Function()? locale,
     Future<void> Function()? clearTray,
   }) : _currentUid =
            currentUid ?? (() => FirebaseAuth.instance.currentUser?.uid),
@@ -117,16 +147,36 @@ class PushNotifications {
                );
              }
            }),
+       _canNavigatePublic =
+           canNavigatePublic ?? (() => Get.key.currentState != null),
+       _navigatePublic =
+           navigatePublic ??
+           ((title, body) => Get.to(
+             () => PublicNotificationScreen(title: title, body: body),
+             routeName: '/public-notification',
+             preventDuplicates: false,
+           )),
+       _electionId =
+           electionId ??
+           (() => UserController.instance.userInfo.value?.electionId),
+       _locale = locale ?? _savedLocale,
        _cleanup = clearTray ?? _clearTray;
   static final instance = PushNotifications();
   final String? Function() _currentUid;
   final bool Function() _canNavigate;
   final void Function() _navigate;
+  final bool Function() _canNavigatePublic;
+  final void Function(String title, String body) _navigatePublic;
+  final String? Function() _electionId;
+  final String Function() _locale;
   final Future<void> Function() _cleanup;
   bool _initialized = false;
   bool _rootReady = false;
+  bool _launched = false;
   PushEnvelope? _pending;
   final Set<String> _opened = {};
+  static String _savedLocale() =>
+      GetStorage().read<String>(appLang) == 'en' ? 'en' : 'ar';
   static final Set<String> _memoryReceipts = {};
   static bool _receiptsReady = false;
 
@@ -142,7 +192,7 @@ class PushNotifications {
 
   static PushDisplay displayPolicy() => PushDisplay(
     currentUid: () => FirebaseAuth.instance.currentUser?.uid,
-    locale: () => GetStorage().read<String>(appLang) == 'en' ? 'en' : 'ar',
+    locale: _savedLocale,
     seen: (key) =>
         _memoryReceipts.contains(key) ||
         (_receiptsReady &&
@@ -182,19 +232,22 @@ class PushNotifications {
     _initialized = true;
     await initializeReceipts();
     final policy = displayPolicy();
-    FirebaseMessaging.onMessage.listen(
-      (message) => policy.receive(message.data),
-    );
+    // iOS draws notification payloads itself (presentation options below);
+    // Android never does while the app is in the foreground.
+    final systemDraws = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+    FirebaseMessaging.onMessage.listen((message) {
+      if (systemDraws && message.notification != null) return;
+      policy.receive(message.data);
+    });
     FirebaseMessaging.onMessageOpenedApp.listen(
       (message) => onTap(message.data),
     );
     try {
-      // Awesome Notifications alone displays foreground content.
       await FirebaseMessaging.instance
           .setForegroundNotificationPresentationOptions(
-            alert: false,
-            badge: false,
-            sound: false,
+            alert: true,
+            badge: true,
+            sound: true,
           );
       await AwesomeNotifications().setListeners(
         onActionReceivedMethod: notificationAction,
@@ -211,13 +264,24 @@ class PushNotifications {
   }
 
   void onTap(Map<String, dynamic> data) {
-    final envelope = PushEnvelope.parse(data);
+    final uid = _currentUid();
+    final envelope =
+        PushEnvelope.parse(data) ?? PushEnvelope.genericAlert(data, uid);
     if (envelope == null ||
-        envelope.uid != _currentUid() ||
+        (!envelope.isGeneral && envelope.uid != uid) ||
         _opened.contains(envelope.key)) {
       return;
     }
     _pending = envelope;
+    openPending();
+  }
+
+  /// The splash screen is replacing the whole navigation stack.
+  void launchStarted() => _launched = false;
+
+  /// The splash screen has left; a signed-out tap may now open its view.
+  void launchFinished() {
+    _launched = true;
     openPending();
   }
 
@@ -228,16 +292,33 @@ class PushNotifications {
 
   void openPending() {
     final pending = _pending;
-    if (!_rootReady || pending == null || !_canNavigate()) return;
+    if (pending == null) return;
+    final uid = _currentUid();
+    final signedOutNotice = pending.isGeneral && uid == null;
+    if (signedOutNotice
+        ? !_launched || !_canNavigatePublic()
+        : !_rootReady || !_canNavigate()) {
+      return;
+    }
     _pending = null;
-    if (pending.uid != _currentUid()) return;
+    if (!pending.isGeneral && pending.uid != uid) return;
     _opened.add(pending.key);
     if (_opened.length > 128) _opened.remove(_opened.first);
-    _navigate();
+    // The inbox lists only the voter's own election.
+    if (pending.isGeneral &&
+        (signedOutNotice || pending.data['electionId'] != _electionId())) {
+      final locale = _locale();
+      _navigatePublic(pending.title(locale), pending.body(locale));
+    } else {
+      _navigate();
+    }
   }
 
   void endSession({String? preserveUid}) {
-    if (_pending?.uid != preserveUid) _pending = null;
+    final pending = _pending;
+    if (pending != null && !pending.isGeneral && pending.uid != preserveUid) {
+      _pending = null;
+    }
     _rootReady = false;
     _opened.clear();
     unawaited(_cleanup());

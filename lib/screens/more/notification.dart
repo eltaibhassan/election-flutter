@@ -94,7 +94,6 @@ class _NotificationsSummaryBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final unreadCount = items.where((e) => !e.isSeen).length;
     final c = Theme.of(context).colorScheme;
     final t = Theme.of(context).textTheme;
 
@@ -121,9 +120,7 @@ class _NotificationsSummaryBar extends StatelessWidget {
           const SizedBox(width: 12),
           Expanded(
             child: Text(
-              unreadCount > 0
-                  ? 'لديك $unreadCount تنبيه غير مقروء'
-                  : 'كل التنبيهات مقروءة',
+              'لديك ${items.length} تنبيه',
               style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700),
             ),
           ),
@@ -143,7 +140,6 @@ class _NotificationTile extends StatelessWidget {
     final c = Theme.of(context).colorScheme;
     final t = Theme.of(context).textTheme;
 
-    final bool isRead = item.isSeen;
     final String title = item.title;
     final String body = item.desc;
     final String type = (item.urlType).trim();
@@ -197,20 +193,14 @@ class _NotificationTile extends StatelessWidget {
         child: Ink(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: isRead
-                ? c.surfaceContainerLowest
-                : c.primary.withValues(alpha: 0.06),
+            color: c.surfaceContainerLowest,
             borderRadius: BorderRadius.circular(18),
-            border: Border.all(
-              color: isRead
-                  ? c.outlineVariant.withValues(alpha: 0.35)
-                  : c.primary.withValues(alpha: 0.20),
-            ),
+            border: Border.all(color: c.outlineVariant.withValues(alpha: 0.35)),
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _NotificationIcon(type: type, isRead: isRead),
+              _NotificationIcon(type: type),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -224,23 +214,10 @@ class _NotificationTile extends StatelessWidget {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: t.titleSmall?.copyWith(
-                              fontWeight: isRead
-                                  ? FontWeight.w600
-                                  : FontWeight.w800,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                         ),
-                        if (!isRead) ...[
-                          const SizedBox(width: 8),
-                          Container(
-                            width: 10,
-                            height: 10,
-                            decoration: BoxDecoration(
-                              color: c.primary,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                        ],
                       ],
                     ),
                     const SizedBox(height: 6),
@@ -297,9 +274,8 @@ class _NotificationTile extends StatelessWidget {
 
 class _NotificationIcon extends StatelessWidget {
   final String type;
-  final bool isRead;
 
-  const _NotificationIcon({required this.type, required this.isRead});
+  const _NotificationIcon({required this.type});
 
   IconData _resolveIcon() {
     switch (type) {
@@ -328,15 +304,10 @@ class _NotificationIcon extends StatelessWidget {
       width: 46,
       height: 46,
       decoration: BoxDecoration(
-        color: isRead
-            ? c.surfaceContainerHighest.withValues(alpha: 0.55)
-            : c.primary.withValues(alpha: 0.12),
+        color: c.surfaceContainerHighest.withValues(alpha: 0.55),
         borderRadius: BorderRadius.circular(14),
       ),
-      child: Icon(
-        _resolveIcon(),
-        color: isRead ? c.onSurfaceVariant : c.primary,
-      ),
+      child: Icon(_resolveIcon(), color: c.onSurfaceVariant),
     );
   }
 }

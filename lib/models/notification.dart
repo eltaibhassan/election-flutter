@@ -59,7 +59,6 @@ class NotificationModel {
   final String url;
   final String urlLable;
   final String urlType;
-  final bool isSeen;
   final String status;
   final DateTime createdAt;
 
@@ -72,7 +71,6 @@ class NotificationModel {
     required this.url,
     required this.urlLable,
     required this.urlType,
-    required this.isSeen,
     required this.status,
     required this.createdAt,
   });
@@ -87,7 +85,6 @@ class NotificationModel {
       url: (json['url'] ?? '').toString(),
       urlLable: (json['urlLable'] ?? '').toString(),
       urlType: (json['urlType'] ?? '').toString(),
-      isSeen: (json['isSeen'] ?? false) as bool,
       status: (json['status'] ?? '').toString(),
       createdAt: DateTime.parse(json['createdAt'] ?? ''),
     );
@@ -103,7 +100,6 @@ class NotificationModel {
       'url': url,
       'urlLable': urlLable,
       'urlType': urlType,
-      'isSeen': isSeen,
       'status': status,
       'createdAt': createdAt,
     };
@@ -111,7 +107,7 @@ class NotificationModel {
 
   @override
   String toString() {
-    return 'NotificationModel(id: $id, img: $img, title: $title, desc: $desc, voterId: $voterId, url: $url, urlLable: $urlLable, urlType: $urlType, isSeen: $isSeen, status: $status, createdAt: $createdAt)';
+    return 'NotificationModel(id: $id, img: $img, title: $title, desc: $desc, voterId: $voterId, url: $url, urlLable: $urlLable, urlType: $urlType, status: $status, createdAt: $createdAt)';
   }
 
   NotificationModel copyWith({
@@ -123,7 +119,6 @@ class NotificationModel {
     String? url,
     String? urlLable,
     String? urlType,
-    bool? isSeen,
     String? status,
     DateTime? createdAt,
   }) {
@@ -136,7 +131,6 @@ class NotificationModel {
       url: url ?? this.url,
       urlLable: urlLable ?? this.urlLable,
       urlType: urlType ?? this.urlType,
-      isSeen: isSeen ?? this.isSeen,
       status: status ?? this.status,
       createdAt: createdAt ?? this.createdAt,
     );

@@ -111,11 +111,11 @@ class BroadcastSubscription with WidgetsBindingObserver {
     return ensure();
   }
 
-  /// The session ended without a logout (revoked or deleted account).
-  Future<void> signedOut() {
-    _electionId = null;
-    return _started ? ensure() : Future.value();
-  }
+  /// The session ended without a logout (revoked or deleted account). The
+  /// backend could not be told, so the token it still holds for that account is
+  /// replaced; its topics go with it.
+  Future<void> signedOut() =>
+      _started ? afterLogout(tokenDeleted: false) : Future.value();
 
   /// Logout replaces the token so that nothing addressed to the previous
   /// account can reach this device; the new token is subscribed again. With

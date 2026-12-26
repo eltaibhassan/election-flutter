@@ -196,12 +196,16 @@ void main() {
       expect(calls, contains('delete token-1'));
     });
 
-    test('a session ended elsewhere unsubscribes', () async {
+    test('a session ended elsewhere replaces the token', () async {
       await service.start();
       await service.followElection(a);
       signedIn = false;
       await service.signedOut();
-      expect(elections().last, 'unsubscribe intikhab_election_$a token-1');
+      expect(calls, contains('delete token-1'));
+      expect(stored[BroadcastSubscription.electionKey], isNull);
+      // Only the general topic is subscribed again, on the new token.
+      expect(elections(), hasLength(1));
+      expect(calls.last, startsWith('subscribe intikhab_all_users '));
     });
 
     test('an invalid election id subscribes nothing', () async {

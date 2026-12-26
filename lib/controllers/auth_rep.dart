@@ -163,6 +163,7 @@ class AuthenController extends GetxController {
       token.value = '';
       isLoadingUser.value = false;
       if (endedElsewhere && !_loggingOut) {
+        unawaited(BroadcastSubscription.instance.signedOut());
         Get.offAll(() => const SplashScreen());
       }
       return;

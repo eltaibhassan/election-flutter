@@ -19,6 +19,10 @@ void main() {
       if (offline) throw StateError('offline');
       calls.add('subscribe $topic $token');
     },
+    unsubscribe: (topic) async {
+      if (offline) throw StateError('offline');
+      calls.add('unsubscribe $topic $token');
+    },
     deleteToken: () async {
       if (offline) throw StateError('offline');
       calls.add('delete $token');
@@ -114,5 +118,97 @@ void main() {
     await service.start();
     expect(calls, ['subscribe intikhab_all_users token-1']);
     expect(stored[BroadcastSubscription.resetKey], isNull);
+  });
+
+  group('election topic', () {
+    const a = 'aaaaaaaaaaaaaaaaaaaaaaaa';
+    const b = 'bbbbbbbbbbbbbbbbbbbbbbbb';
+    Iterable<String> elections() =>
+        calls.where((call) => call.contains('intikhab_election_'));
+    setUp(() => signedIn = true);
+
+    test(
+      'subscribes the voter\'s election once, also across launches',
+      () async {
+        await service.start();
+        await service.followElection(a);
+        await service.followElection(a);
+        await service.ensure();
+        await service.dispose();
+        service = build();
+        await service.start(); // profile not loaded yet: nothing changes
+        await service.followElection(a);
+        expect(elections(), ['subscribe intikhab_election_$a token-1']);
+      },
+    );
+
+    test('an election known before start is subscribed by start', () async {
+      await service.followElection(a);
+      expect(calls, isEmpty);
+      await service.start();
+      expect(elections(), ['subscribe intikhab_election_$a token-1']);
+    });
+
+    test('a signed-out installation follows no election', () async {
+      signedIn = false;
+      await service.start();
+      await service.followElection(a);
+      expect(elections(), isEmpty);
+    });
+
+    test('another election replaces the previous one', () async {
+      await service.start();
+      await service.followElection(a);
+      await service.followElection(b);
+      expect(elections().skip(1), [
+        'unsubscribe intikhab_election_$a token-1',
+        'subscribe intikhab_election_$b token-1',
+      ]);
+    });
+
+    test('a refreshed token is subscribed again', () async {
+      await service.start();
+      await service.followElection(a);
+      token = 'token-2';
+      await service.ensure();
+      expect(elections().last, 'subscribe intikhab_election_$a token-2');
+    });
+
+    test('logout drops it with the token', () async {
+      await service.start();
+      await service.followElection(a);
+      signedIn = false;
+      token = 'token-2';
+      await service.afterLogout(tokenDeleted: true);
+      expect(stored[BroadcastSubscription.electionKey], isNull);
+      expect(elections(), hasLength(1));
+    });
+
+    test('an offline logout removes it later', () async {
+      await service.start();
+      await service.followElection(a);
+      signedIn = false;
+      offline = true;
+      await service.afterLogout(tokenDeleted: false);
+      offline = false;
+      await service.ensure();
+      expect(stored[BroadcastSubscription.electionKey], isNull);
+      expect(calls, contains('delete token-1'));
+    });
+
+    test('a session ended elsewhere unsubscribes', () async {
+      await service.start();
+      await service.followElection(a);
+      signedIn = false;
+      await service.signedOut();
+      expect(elections().last, 'unsubscribe intikhab_election_$a token-1');
+    });
+
+    test('an invalid election id subscribes nothing', () async {
+      await service.start();
+      await service.followElection('');
+      await service.followElection('all users');
+      expect(elections(), isEmpty);
+    });
   });
 }

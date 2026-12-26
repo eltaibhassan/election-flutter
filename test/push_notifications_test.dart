@@ -338,4 +338,89 @@ void main() {
       expect(inbox, 1);
     });
   });
+
+  group('election stage notices', () {
+    Map<String, dynamic> stage({String start = '1000'}) => {
+      'pushVersion': '1',
+      'type': 'ELECTION_STAGE_STARTED',
+      'route': 'election',
+      'electionId': 'cccccccccccccccccccccccc',
+      'stage': 'Voting',
+      'stageStartDate': start,
+      'title': 'بدء مرحلة انتخابية جديدة',
+      'body': 'بدأت مرحلة عملية التصويت',
+    };
+    late List<String> opened;
+    late bool ready;
+    late String electionId;
+    PushNotifications taps() => PushNotifications(
+      currentUid: () => uid,
+      canNavigate: () => ready,
+      navigate: () => opened.add('inbox'),
+      canNavigatePublic: () => true,
+      navigatePublic: (_, _) => opened.add('public'),
+      electionId: () => electionId,
+      navigateElection: () => opened.add('election'),
+      locale: () => 'ar',
+      clearTray: () async {},
+    );
+    setUp(() {
+      opened = [];
+      ready = true;
+      electionId = 'cccccccccccccccccccccccc';
+    });
+
+    test('is displayed once per stage start, whatever the account', () async {
+      await service.receive(stage());
+      await service.receive(stage());
+      await service.receive(stage(start: '2000'));
+      expect(displayed, hasLength(2));
+      expect(
+        displayed.first,
+        'بدء مرحلة انتخابية جديدة: بدأت مرحلة عملية التصويت',
+      );
+    });
+
+    test('rejects an incomplete or re-routed payload', () {
+      expect(PushEnvelope.parse(stage()), isNotNull);
+      for (final broken in [
+        stage()..remove('electionId'),
+        stage()..remove('stage'),
+        stage()..['route'] = 'notifications',
+        stage()..['pushVersion'] = '2',
+      ]) {
+        expect(PushEnvelope.parse(broken), isNull);
+      }
+    });
+
+    test('a tap opens the election screen once the root is ready', () {
+      final push = taps()..onTap(stage());
+      expect(opened, isEmpty);
+      push.rootReady();
+      push.onTap(stage());
+      expect(opened, ['election']);
+    });
+
+    test('never opens anything for a signed-out user', () {
+      uid = null;
+      ready = false;
+      final push = taps()..onTap(stage());
+      push.launchFinished();
+      expect(opened, isEmpty);
+    });
+
+    test('survives cold-start session restoration', () {
+      final push = taps()..onTap(stage());
+      push.endSession(preserveUid: uid);
+      push.rootReady();
+      expect(opened, ['election']);
+    });
+
+    test('opens nothing for another election', () {
+      electionId = 'dddddddddddddddddddddddd';
+      final push = taps()..rootReady();
+      push.onTap(stage());
+      expect(opened, isEmpty);
+    });
+  });
 }

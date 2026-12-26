@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:awesome_notifications/awesome_notifications.dart';
 import 'package:election/controllers/notification.dart';
+import 'package:election/controllers/root_controller.dart';
 import 'package:election/controllers/user_controller.dart';
 import 'package:election/screens/more/notification.dart';
 import 'package:election/screens/more/public_notification.dart';
@@ -12,16 +13,24 @@ import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
 
-/// Versioned payload. Only the authenticated inbox (or, for a general notice,
-/// a read-only view of its own text) is an allowed push route.
+/// Versioned payload. The only allowed push routes are the authenticated inbox,
+/// a read-only view of a general notice's own text, and the signed-in voter's
+/// own election screen (stage notices).
 class PushEnvelope {
   PushEnvelope._(this.data);
   final Map<String, String> data;
 
-  /// General notices are public and belong to no account.
+  static const stageStarted = 'ELECTION_STAGE_STARTED';
+
   bool get isGeneral => data['type'] == 'general';
-  String? get uid => isGeneral ? null : data['uid'];
-  String get key => '${uid ?? 'general'}:${data['notificationId']}';
+  bool get isStageStart => data['type'] == stageStarted;
+
+  /// General and stage notices are public and belong to no account.
+  bool get isPublic => isGeneral || isStageStart;
+  String? get uid => isPublic ? null : data['uid'];
+  String get key => isStageStart
+      ? 'stage:${data['electionId']}:${data['stage']}:${data['stageStartDate']}'
+      : '${uid ?? 'general'}:${data['notificationId']}';
   // Stable across processes; notifications no longer all overwrite ID 123.
   int get localId {
     var value = 0;
@@ -43,6 +52,7 @@ class PushEnvelope {
 
   static PushEnvelope? parse(Map<String, dynamic> input) {
     final data = _strings(input);
+    if (data['type'] == stageStarted) return _parseStage(data);
     if (data['pushVersion'] != '1' ||
         data['route'] != 'notifications' ||
         !_objectId.hasMatch(data['notificationId'] ?? '') ||
@@ -54,6 +64,19 @@ class PushEnvelope {
         ((data['uid'] ?? '').isEmpty ||
             !_objectId.hasMatch(data['voterId'] ?? '') ||
             !_objectId.hasMatch(data['electionId'] ?? ''))) {
+      return null;
+    }
+    return PushEnvelope._(data);
+  }
+
+  static PushEnvelope? _parseStage(Map<String, String> data) {
+    if (data['pushVersion'] != '1' ||
+        data['route'] != 'election' ||
+        !_objectId.hasMatch(data['electionId'] ?? '') ||
+        (data['stage'] ?? '').isEmpty ||
+        (data['stageStartDate'] ?? '').isEmpty ||
+        (data['title'] ?? '').trim().isEmpty ||
+        (data['body'] ?? '').trim().isEmpty) {
       return null;
     }
     return PushEnvelope._(data);
@@ -99,7 +122,7 @@ class PushDisplay {
     if (envelope == null) return Future.value();
     final next = _queue
         .then((_) async {
-          bool foreign() => !envelope.isGeneral && envelope.uid != currentUid();
+          bool foreign() => !envelope.isPublic && envelope.uid != currentUid();
           if (foreign() || seen(envelope.key)) return;
           if (!await allowed() || foreign()) return;
           await display(
@@ -127,6 +150,7 @@ class PushNotifications {
     bool Function()? canNavigatePublic,
     void Function(String title, String body)? navigatePublic,
     String? Function()? electionId,
+    void Function()? navigateElection,
     String Function()? locale,
     Future<void> Function()? clearTray,
   }) : _currentUid =
@@ -156,6 +180,12 @@ class PushNotifications {
              routeName: '/public-notification',
              preventDuplicates: false,
            )),
+       _navigateElection =
+           navigateElection ??
+           (() {
+             WelcomeController.instance.currentIndex.value = 0;
+             Get.until((route) => route.isFirst);
+           }),
        _electionId =
            electionId ??
            (() => UserController.instance.userInfo.value?.electionId),
@@ -168,6 +198,7 @@ class PushNotifications {
   final bool Function() _canNavigatePublic;
   final void Function(String title, String body) _navigatePublic;
   final String? Function() _electionId;
+  final void Function() _navigateElection;
   final String Function() _locale;
   final Future<void> Function() _cleanup;
   bool _initialized = false;
@@ -268,7 +299,7 @@ class PushNotifications {
     final envelope =
         PushEnvelope.parse(data) ?? PushEnvelope.genericAlert(data, uid);
     if (envelope == null ||
-        (!envelope.isGeneral && envelope.uid != uid) ||
+        (!envelope.isPublic && envelope.uid != uid) ||
         _opened.contains(envelope.key)) {
       return;
     }
@@ -301,9 +332,14 @@ class PushNotifications {
       return;
     }
     _pending = null;
-    if (!pending.isGeneral && pending.uid != uid) return;
+    if (!pending.isPublic && pending.uid != uid) return;
     _opened.add(pending.key);
     if (_opened.length > 128) _opened.remove(_opened.first);
+    if (pending.isStageStart) {
+      // Only ever the voter's own election; any other notice opens nothing.
+      if (pending.data['electionId'] == _electionId()) _navigateElection();
+      return;
+    }
     // The inbox lists only the voter's own election.
     if (pending.isGeneral &&
         (signedOutNotice || pending.data['electionId'] != _electionId())) {
@@ -316,7 +352,7 @@ class PushNotifications {
 
   void endSession({String? preserveUid}) {
     final pending = _pending;
-    if (pending != null && !pending.isGeneral && pending.uid != preserveUid) {
+    if (pending != null && !pending.isPublic && pending.uid != preserveUid) {
       _pending = null;
     }
     _rootReady = false;

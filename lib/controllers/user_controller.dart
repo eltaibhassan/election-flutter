@@ -1,9 +1,11 @@
 import 'package:election/state/snapshot_refresh.dart';
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:dio/dio.dart' as dio;
 import 'package:election/api.dart';
+import 'package:election/push_topic.dart';
 import 'package:election/remote_file.dart';
 import 'package:election/models/voters.dart';
 import 'package:election/utils/function/pub_funtion.dart';
@@ -54,6 +56,14 @@ class UserController extends GetxController {
   @override
   void onInit() {
     super.onInit();
+
+    // Stage notices are published per election: follow the loaded voter's one.
+    ever(userInfo, (voter) {
+      if (voter == null) return;
+      unawaited(
+        BroadcastSubscription.instance.followElection(voter.electionId),
+      );
+    });
 
     phoneController.addListener(() {
       phoneText.value = phoneController.text;

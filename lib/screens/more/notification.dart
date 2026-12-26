@@ -140,8 +140,9 @@ class _NotificationTile extends StatelessWidget {
     final c = Theme.of(context).colorScheme;
     final t = Theme.of(context).textTheme;
 
-    final String title = item.title;
-    final String body = item.desc;
+    final String? language = Get.locale?.languageCode;
+    final String title = item.titleFor(language);
+    final String body = item.descFor(language);
     final String type = (item.urlType).trim();
     final DateTime createdAt = item.createdAt;
 

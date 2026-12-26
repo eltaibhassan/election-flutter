@@ -62,6 +62,9 @@ class NotificationModel {
   final String status;
   final DateTime createdAt;
 
+  /// Server copies by language code (`ar`, `en`); empty for untranslated notices.
+  final Map<String, dynamic> translations;
+
   NotificationModel({
     required this.id,
     required this.img,
@@ -73,7 +76,20 @@ class NotificationModel {
     required this.urlType,
     required this.status,
     required this.createdAt,
+    this.translations = const {},
   });
+
+  String titleFor(String? languageCode) =>
+      _translated(languageCode, 'title', title);
+
+  String descFor(String? languageCode) =>
+      _translated(languageCode, 'body', desc);
+
+  String _translated(String? languageCode, String key, String fallback) {
+    final copy = translations[languageCode];
+    final value = copy is Map ? (copy[key] ?? '').toString() : '';
+    return value.isEmpty ? fallback : value;
+  }
 
   factory NotificationModel.fromJson(Map<String, dynamic> json) {
     return NotificationModel(
@@ -87,6 +103,9 @@ class NotificationModel {
       urlType: (json['urlType'] ?? '').toString(),
       status: (json['status'] ?? '').toString(),
       createdAt: DateTime.parse(json['createdAt'] ?? ''),
+      translations: json['translations'] is Map
+          ? Map<String, dynamic>.from(json['translations'] as Map)
+          : const {},
     );
   }
 
@@ -102,6 +121,7 @@ class NotificationModel {
       'urlType': urlType,
       'status': status,
       'createdAt': createdAt,
+      'translations': translations,
     };
   }
 
@@ -121,6 +141,7 @@ class NotificationModel {
     String? urlType,
     String? status,
     DateTime? createdAt,
+    Map<String, dynamic>? translations,
   }) {
     return NotificationModel(
       id: id ?? this.id,
@@ -133,6 +154,7 @@ class NotificationModel {
       urlType: urlType ?? this.urlType,
       status: status ?? this.status,
       createdAt: createdAt ?? this.createdAt,
+      translations: translations ?? this.translations,
     );
   }
 }

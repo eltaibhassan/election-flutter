@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:election/api.dart';
 import 'package:election/api_error.dart';
+import 'package:election/push_environment.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter/foundation.dart';
@@ -291,7 +292,8 @@ class PushRegistration with WidgetsBindingObserver {
     );
   }
 
-  static Future<bool> _firebasePrepare() => requestPermission();
+  static Future<bool> _firebasePrepare() async =>
+      PushEnvironment.enabled && await requestPermission();
 
   static Future<bool> _requestPermission() async {
     final messaging = FirebaseMessaging.instance;
@@ -313,6 +315,7 @@ class PushRegistration with WidgetsBindingObserver {
 
   /// This installation's FCM token, or null while iOS has no APNs token.
   static Future<String?> firebaseToken() async {
+    if (!PushEnvironment.enabled) return null;
     final messaging = FirebaseMessaging.instance;
     // Re-enable registration after logout before waiting for APNs: the iOS
     // plugin skips APNs registration at cold start while auto-init is off.

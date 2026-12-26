@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:election/app_check.dart';
 import 'package:election/controllers/notification.dart';
 import 'package:election/push_notifications.dart';
+import 'package:election/push_environment.dart';
 import 'package:election/push_registration.dart';
 import 'package:election/push_topic.dart';
 import 'package:election/enjection.dart';
@@ -75,7 +76,7 @@ void main() async {
   }
   runApp(const MyApp());
   // General notifications reach every installation, signed in or not.
-  if (!kIsWeb) {
+  if (!kIsWeb && PushEnvironment.enabled) {
     unawaited(BroadcastSubscription.instance.start());
     unawaited(
       PushRegistration.requestPermission().catchError((Object _) => false),

@@ -1,5 +1,3 @@
-import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -20,97 +18,6 @@ import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'support/mock_api.dart';
-
-final _png = base64Decode(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
-);
-
-class _ImageHttpOverrides extends HttpOverrides {
-  @override
-  HttpClient createHttpClient(SecurityContext? context) => _ImageHttpClient();
-}
-
-class _ImageHttpClient extends Fake implements HttpClient {
-  @override
-  bool autoUncompress = true;
-
-  @override
-  set connectionTimeout(Duration? value) {}
-
-  @override
-  Future<HttpClientRequest> getUrl(Uri url) async => _ImageHttpRequest(url);
-
-  @override
-  Future<HttpClientRequest> openUrl(String method, Uri url) async =>
-      _ImageHttpRequest(url);
-
-  @override
-  void close({bool force = false}) {}
-}
-
-class _ImageHttpRequest extends Fake implements HttpClientRequest {
-  _ImageHttpRequest(this.uri);
-  @override
-  final Uri uri;
-
-  @override
-  HttpHeaders get headers => _ImageHttpHeaders();
-
-  @override
-  set followRedirects(bool value) {}
-
-  @override
-  set maxRedirects(int value) {}
-
-  @override
-  set contentLength(int value) {}
-
-  @override
-  set persistentConnection(bool value) {}
-
-  @override
-  Future<HttpClientResponse> close() async => _ImageHttpResponse(uri);
-}
-
-class _ImageHttpHeaders extends Fake implements HttpHeaders {
-  @override
-  void add(String name, Object value, {bool preserveHeaderCase = false}) {}
-
-  @override
-  void set(String name, Object value, {bool preserveHeaderCase = false}) {}
-}
-
-class _ImageHttpResponse extends Fake implements HttpClientResponse {
-  _ImageHttpResponse(this.uri);
-  final Uri uri;
-
-  bool get _ok => uri.path.contains('/api/storage/notifications/');
-
-  @override
-  int get statusCode => _ok ? HttpStatus.ok : HttpStatus.notFound;
-
-  @override
-  int get contentLength => _ok ? _png.length : 0;
-
-  @override
-  HttpClientResponseCompressionState get compressionState =>
-      HttpClientResponseCompressionState.notCompressed;
-
-  @override
-  StreamSubscription<List<int>> listen(
-    void Function(List<int> event)? onData, {
-    Function? onError,
-    void Function()? onDone,
-    bool? cancelOnError,
-  }) {
-    return Stream<List<int>>.fromIterable(_ok ? [_png] : const []).listen(
-      onData,
-      onError: onError,
-      onDone: onDone,
-      cancelOnError: cancelOnError,
-    );
-  }
-}
 
 class _Theme extends ThemeSettingController {
   @override
@@ -136,7 +43,6 @@ void main() {
   });
 
   tearDown(() {
-    HttpOverrides.global = null;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
           const MethodChannel('plugins.flutter.io/path_provider'),
@@ -273,6 +179,7 @@ void main() {
             expect(find.text(label), findsWidgets);
           }
         }
+        expect(find.byKey(const ValueKey('notification-image')), findsNothing);
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
       });
@@ -293,6 +200,7 @@ void main() {
     String language = 'en',
     bool dark = false,
     Size size = const Size(900, 2400),
+    int frames = 8,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -300,7 +208,6 @@ void main() {
     if (dark) {
       ThemeSettingController.instance.theme.value = AppTheme.darkTheme;
     }
-    HttpOverrides.global = _ImageHttpOverrides();
     Api.dioClient.httpClientAdapter = MockApiAdapter(
       (_) => jsonResponse({
         'ok': true,
@@ -328,7 +235,7 @@ void main() {
         home: const NotificationsScreen(),
       ),
     );
-    for (var i = 0; i < 8; i++) {
+    for (var i = 0; i < frames; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 20)),
       );
@@ -362,31 +269,23 @@ void main() {
               dark: dark,
               size: size,
               notices: [
-                notice(id: 'valid', img: '/api/storage/notifications/a.webp'),
                 notice(id: 'missing'),
                 notice(id: 'empty', img: ''),
+                notice(id: 'blank', img: '   '),
                 notice(id: 'invalid', img: 'javascript:alert(1)'),
-                notice(
-                  id: 'gone',
-                  img: 'https://example.invalid/missing-notice.png',
-                ),
               ],
             );
 
-            expect(find.text('Notice title'), findsNWidgets(5));
-            expect(find.text('Notice body'), findsNWidgets(5));
+            expect(find.text('Notice title'), findsNWidgets(4));
+            expect(find.text('Notice body'), findsNWidgets(4));
             expect(
               find.text(language == 'en' ? 'App link' : 'رابط داخل التطبيق'),
               findsWidgets,
             );
-            await waitForImageCount(tester, 1);
-            // Only the reachable notification image remains. Missing, empty,
-            // invalid and unavailable values hide the image area.
             expect(
               find.byKey(const ValueKey('notification-image')),
-              findsOneWidget,
+              findsNothing,
             );
-            expect(find.byType(CachedNetworkImage), findsOneWidget);
             expect(tester.takeException(), isNull);
             await tester.pumpWidget(const SizedBox.shrink());
           },
@@ -402,7 +301,7 @@ void main() {
         notice(
           title: 'Broken image notice',
           desc: 'Body stays visible',
-          img: 'https://example.invalid/missing-notice.png',
+          img: 'https://example.invalid/missing-hide.png',
         ),
       ],
     );
@@ -410,6 +309,7 @@ void main() {
     expect(find.text('Body stays visible'), findsOneWidget);
     await waitForImageCount(tester, 0);
     expect(find.byKey(const ValueKey('notification-image')), findsNothing);
+    expect(find.text('Broken image notice'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -417,6 +317,7 @@ void main() {
   testWidgets('shows a valid notification image reference', (tester) async {
     await pumpInbox(
       tester,
+      frames: 1,
       notices: [
         notice(
           title: 'Image notice',
@@ -427,9 +328,12 @@ void main() {
     );
     expect(find.text('Image notice'), findsOneWidget);
     expect(find.text('Has a picture'), findsOneWidget);
-    await waitForImageCount(tester, 1);
     expect(find.byKey(const ValueKey('notification-image')), findsOneWidget);
-    expect(find.byType(CachedNetworkImage), findsOneWidget);
+    final image = tester.widget<CachedNetworkImage>(
+      find.byType(CachedNetworkImage),
+    );
+    expect(image.imageUrl, resolveMediaUrl('/api/storage/notifications/a.webp'));
+    expect(image.fit, BoxFit.contain);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });

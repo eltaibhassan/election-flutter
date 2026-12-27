@@ -861,16 +861,25 @@ void main() {
         ),
       );
       await tester.enterText(find.byType(mui.TextFormField), '55123456');
-      await tester.runAsync(() async {
-        await tester.tap(find.byKey(const Key('delegation-pick-image')));
-        await Future<void>.delayed(const Duration(milliseconds: 100));
-      });
-      await tester.pump();
-      await tester.runAsync(() async {
-        await tester.tap(find.byKey(const Key('delegation-submit')));
-        await Future<void>.delayed(const Duration(milliseconds: 300));
-      });
-      await tester.pump();
+      // Picking and uploading use real I/O: wait for each result, not a fixed time.
+      Future<void> tapAndAwait(Key button, Key result) async {
+        await tester.runAsync(() => tester.tap(find.byKey(button)));
+        for (var i = 0; i < 200 && find.byKey(result).evaluate().isEmpty; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 25)),
+          );
+          await tester.pump();
+        }
+      }
+
+      await tapAndAwait(
+        const Key('delegation-pick-image'),
+        const Key('delegation-preview'),
+      );
+      await tapAndAwait(
+        const Key('delegation-submit'),
+        const Key('delegation-api-error'),
+      );
       expect(find.byKey(const Key('delegation-api-error')), findsOneWidget);
       expect(find.text(arabic['delegation_already_active']!), findsOneWidget);
     });

@@ -24,6 +24,12 @@ import 'package:get/get.dart';
 
 class ElectionSettingController extends GetxController
     with WidgetsBindingObserver {
+  ElectionSettingController({DateTime Function()? clock})
+    : _clock = clock ?? DateTime.now;
+
+  /// Device time, used only to notice a deadline that passed while asleep.
+  final DateTime Function() _clock;
+
   static ElectionSettingController get instance => Get.find();
 
   final RxBool _isLoading = false.obs;
@@ -110,14 +116,13 @@ class ElectionSettingController extends GetxController
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && _electionSettings.value != null) {
-      // Timers may not have run while the app slept.
-      if (_loginDeadlineAt > 0 &&
-          DateTime.now().millisecondsSinceEpoch >= _loginDeadlineAt) {
-        unawaited(_confirmLoginEnd());
-      } else {
-        unawaited(getElectionSettings());
-      }
+    if (state != AppLifecycleState.resumed) return;
+    // Timers may not have run while the app slept.
+    if (_loginDeadlineAt > 0 &&
+        _clock().millisecondsSinceEpoch >= _loginDeadlineAt) {
+      unawaited(_confirmLoginEnd());
+    } else if (_electionSettings.value != null) {
+      unawaited(getElectionSettings());
     }
   }
 
@@ -203,7 +208,7 @@ class ElectionSettingController extends GetxController
     if (settings.loginEndDate <= 0 || serverNow <= 0) return;
     final left = settings.loginEndDate - serverNow;
     final wait = left > 0 ? left : 0;
-    _loginDeadlineAt = DateTime.now().millisecondsSinceEpoch + wait;
+    _loginDeadlineAt = _clock().millisecondsSinceEpoch + wait;
     _loginDeadline = Timer(
       Duration(milliseconds: wait + 100),
       () => unawaited(_confirmLoginEnd()),

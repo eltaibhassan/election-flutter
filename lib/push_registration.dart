@@ -143,6 +143,35 @@ class PushRegistration with WidgetsBindingObserver {
     return removed;
   }
 
+  /// For a session that must end at once (the login window): the caller does
+  /// not wait. Call before Firebase sign-out; what belongs to the ending
+  /// session is captured here, synchronously. [delete] must carry that
+  /// session's own credentials, so it can never act on a later account. The
+  /// work runs in the registration queue, so a later session registers only
+  /// after [dropIdentifier] has replaced this installation's identifier.
+  /// Never throws.
+  Future<void> endSessionAndCleanUp({
+    required Future<void> Function(String token, String type) delete,
+    required Future<void> Function() dropIdentifier,
+  }) {
+    final known =
+        (_registeredEpoch == _epoch() ? _registeredToken : null) ??
+        _deviceToken;
+    endSession();
+    return _enqueue(() async {
+      final token = known ?? await _safeFetch();
+      if (token != null && token.isNotEmpty) {
+        try {
+          await delete(token, identifierType).timeout(requestTimeout);
+        } catch (e) {
+          debugPrint('Push deregistration failed: ${_describe(e)}');
+        }
+      }
+      _deviceToken = null;
+      await dropIdentifier();
+    });
+  }
+
   void _listen() {
     if (_refreshSubscription == null) {
       try {

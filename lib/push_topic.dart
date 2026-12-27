@@ -121,7 +121,8 @@ class BroadcastSubscription with WidgetsBindingObserver {
   /// account can reach this device; the new token is subscribed again. With
   /// [tokenDeleted] false (offline) the replacement is retried later.
   Future<void> afterLogout({required bool tokenDeleted}) {
-    _electionId = null;
+    // It may run after another voter has signed in: keep their election then.
+    if (!_signedIn()) _electionId = null;
     return _enqueue(() async {
       await _write(subscribedKey, null);
       if (tokenDeleted) {

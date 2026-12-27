@@ -176,6 +176,25 @@ class Api {
         AppCheckTokens.instance.token(forceRefresh: force),
   );
 
+  /// Removes a device registration for a session that has already ended. It
+  /// uses its own client, holding that session's ID token only, so it is never
+  /// sent or replayed with another account's credentials.
+  static Future<void> deleteDeviceAs(
+    String idToken, {
+    required String token,
+    required String type,
+  }) async {
+    final client = createApiClient(
+      baseUrl: BaseUrl.url,
+      appToken: BaseUrl.appToken,
+      tokenProvider: (_) async => idToken,
+      isAuthenticated: () => false,
+      appCheckTokenProvider: (force) =>
+          AppCheckTokens.instance.token(forceRefresh: force),
+    )..httpClientAdapter = dioClient.httpClientAdapter;
+    await client.delete(Paths.device, data: {'token': token, 'type': type});
+  }
+
   static Future<dio.Response<dio.ResponseBody>> openRealtime(
     dio.CancelToken cancel,
   ) => dioClient.get<dio.ResponseBody>(

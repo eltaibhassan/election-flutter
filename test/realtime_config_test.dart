@@ -277,7 +277,13 @@ void main() {
         );
         // Five minutes of outage: far fewer reconnect attempts than a 1 s loop would make.
         await tester.pump(const Duration(minutes: 5));
-        expect(count('/api/appapi/realtime/'), lessThan(15));
+        // The delays are jittered, so bound the count by the shortest ones the
+        // backoff rule allows over the 366 s elapsed so far.
+        var most = 0;
+        for (var at = 0; at <= 366000; most++) {
+          at += RealtimeConfig.reconnectDelayMs(most, _Fixed(0));
+        }
+        expect(count('/api/appapi/realtime/'), lessThanOrEqualTo(most));
         // Recovery: the next successful attempt resynchronizes and returns to the 120 s cadence.
         streamStatus = 200;
         await tester.pump(const Duration(seconds: 65));

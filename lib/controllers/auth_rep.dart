@@ -28,8 +28,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 
 class AuthenController extends GetxController {
-  AuthenController({FirebaseAuth? auth}) : _authOverride = auth;
+  AuthenController({FirebaseAuth? auth, Widget Function()? signedOutScreen})
+    : _authOverride = auth,
+      _signedOutScreen = signedOutScreen ?? (() => const SplashScreen());
   final FirebaseAuth? _authOverride;
+
+  /// Where a sign-out leads; replaceable because the splash plays a video.
+  final Widget Function() _signedOutScreen;
   static AuthenController get instance => Get.find();
 
   final isLoadingUser = false.obs;
@@ -62,12 +67,78 @@ class AuthenController extends GetxController {
 
   void _onLoginWindowClosed(String code) => unawaited(endForLoginWindow(code));
 
-  /// The server refused the voter, or the window's deadline passed: sign out
-  /// and keep the reason. Safe to call repeatedly; only one logout runs.
+  /// The server refused the voter, or the window's deadline passed. Unlike
+  /// [logout] nothing waits for the network: the voter's data and screens are
+  /// removed at once, and the notification cleanup runs on its own with the
+  /// ended session's token. Safe to call repeatedly; only one runs.
   Future<void> endForLoginWindow(String code) async {
     if (_loggingOut || !isLoggedIn) return;
+    _loggingOut = true;
     loginNotice.value = code;
-    await logout();
+
+    // Captured before the session state is cleared.
+    final idToken = token.value;
+    unawaited(
+      PushRegistration.instance.endSessionAndCleanUp(
+        delete: (id, type) async {
+          if (idToken.isEmpty) return;
+          await Api.deleteDeviceAs(idToken, token: id, type: type);
+        },
+        dropIdentifier: () async =>
+            _resubscribeBroadcast(await _deletePushToken()),
+      ),
+    );
+
+    _loadedUid = null;
+    _sessionUid = null;
+    _clearSessionState(signingOut: true);
+    _resetPhoneSignIn();
+    Get.offAll(
+      _signedOutScreen,
+      transition: Transition.noTransition,
+      duration: Duration.zero,
+    );
+    try {
+      // Local; no request is involved.
+      await _auth.signOut();
+    } catch (e) {
+      // Nothing of the session is left in memory; the next refused request
+      // tries again.
+      debugPrint('Sign-out failed: ${e.runtimeType}');
+    } finally {
+      _loggingOut = false;
+    }
+  }
+
+  /// Invalidates this installation's FCM token, so an identifier left on the
+  /// backend (failed or offline deregistration) cannot be delivered.
+  Future<bool> _deletePushToken() async {
+    try {
+      // ignore: deprecated_member_use
+      await FirebaseMessaging.instance.deleteToken().timeout(
+        const Duration(seconds: 8),
+      );
+      return true;
+    } catch (_) {
+      debugPrint('Push token cleanup unavailable');
+      return false;
+    }
+  }
+
+  /// General notifications continue after logout, on a fresh token.
+  void _resubscribeBroadcast(bool tokenDeleted) => unawaited(
+    BroadcastSubscription.instance.afterLogout(tokenDeleted: tokenDeleted),
+  );
+
+  void _resetPhoneSignIn() {
+    _phoneRequestVersion++;
+    isRequestingCode.value = false;
+    verificationId.value = '';
+    _phoneNumber = null;
+    _resendToken = null;
+    if (Get.isRegistered<SignUpController>()) {
+      SignUpController.instance.phoneNo.clear();
+    }
   }
 
   @override
@@ -115,11 +186,13 @@ class AuthenController extends GetxController {
   String? _tokenUid;
   final Map<String, Future<String>> _tokenRequests = {};
 
-  void _clearSessionState() {
+  void _clearSessionState({bool signingOut = false}) {
     // Before the epoch changes: nothing queued for the old account may
     // register this device again.
     PushRegistration.instance.endSession();
-    PushNotifications.instance.endSession(preserveUid: _auth.currentUser?.uid);
+    PushNotifications.instance.endSession(
+      preserveUid: signingOut ? null : _auth.currentUser?.uid,
+    );
     SessionEpoch.bump();
     unawaited(RemoteFile.clear());
     PaintingBinding.instance.imageCache.clear();
@@ -459,22 +532,7 @@ class AuthenController extends GetxController {
     }
     _phoneRequestVersion++;
     isRequestingCode.value = false;
-    var tokenDeleted = false;
-    try {
-      // Invalidates this installation's FCM token, so an identifier left on
-      // the backend (failed or offline deregistration) cannot be delivered.
-      // ignore: deprecated_member_use
-      await FirebaseMessaging.instance.deleteToken().timeout(
-        const Duration(seconds: 8),
-      );
-      tokenDeleted = true;
-    } catch (_) {
-      debugPrint('Push token cleanup unavailable');
-    }
-    // General notifications continue after logout, on a fresh token.
-    unawaited(
-      BroadcastSubscription.instance.afterLogout(tokenDeleted: tokenDeleted),
-    );
+    _resubscribeBroadcast(await _deletePushToken());
     try {
       await AwesomeNotifications().cancelAll();
     } catch (_) {
@@ -483,14 +541,9 @@ class AuthenController extends GetxController {
     _loadedUid = null;
     _sessionUid = null;
     _clearSessionState();
-    verificationId.value = '';
-    _phoneNumber = null;
-    _resendToken = null;
-    if (Get.isRegistered<SignUpController>()) {
-      SignUpController.instance.phoneNo.clear();
-    }
+    _resetPhoneSignIn();
     _loggingOut = false;
-    Get.offAll(() => const SplashScreen());
+    Get.offAll(_signedOutScreen);
   }
 }
 

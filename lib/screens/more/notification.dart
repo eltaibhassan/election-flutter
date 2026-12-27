@@ -165,6 +165,8 @@ class _NotificationTile extends StatelessWidget {
             showDialog(
               context: context,
               builder: (_) => AlertDialog(
+                // Long titles and texts scroll instead of overflowing.
+                scrollable: true,
                 title: Text(title),
                 content: Text(body),
                 actions: [
@@ -245,11 +247,19 @@ class _NotificationTile extends StatelessWidget {
                       mediaUrl: item.img,
                     ),
                     const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        if (type.isNotEmpty)
-                          Flexible(
-                            child: Container(
+                    // The time moves to its own line when both do not fit.
+                    SizedBox(
+                      width: double.infinity,
+                      child: Wrap(
+                        alignment: type.isEmpty
+                            ? WrapAlignment.end
+                            : WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: [
+                          if (type.isNotEmpty)
+                            Container(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 10,
                                 vertical: 5,
@@ -266,22 +276,19 @@ class _NotificationTile extends StatelessWidget {
                                     : type == 'internal'
                                     ? 'notification_internal_link'.tr
                                     : type,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
                                 style: t.bodySmall?.copyWith(
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
                             ),
+                          Text(
+                            _formatTimeAgo(createdAt),
+                            style: t.bodySmall?.copyWith(
+                              color: c.onSurfaceVariant,
+                            ),
                           ),
-                        const Spacer(),
-                        Text(
-                          _formatTimeAgo(createdAt),
-                          style: t.bodySmall?.copyWith(
-                            color: c.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ],
                 ),

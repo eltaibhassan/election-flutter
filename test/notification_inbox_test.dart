@@ -13,7 +13,9 @@ import 'package:election/env.dart';
 import 'package:election/localization/translate.dart';
 import 'package:election/media_url.dart';
 import 'package:election/screens/more/notification.dart';
+import 'package:election/utils/style/locale.dart';
 import 'package:election/utils/style/theme.dart';
+import 'package:election/utils/widget/header.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
@@ -286,7 +288,10 @@ void main() {
           child: Localizations.override(
             context: context,
             delegates: const [GlobalMaterialLocalizations.delegate],
-            child: ScaffoldMessenger(child: child!),
+            child: Directionality(
+              textDirection: AppLocale.textDirectionOf(Get.locale!),
+              child: ScaffoldMessenger(child: child!),
+            ),
           ),
         ),
         home: const NotificationsScreen(),
@@ -508,4 +513,137 @@ void main() {
     await refresh(tester, [notice(title: 'Notice', img: broken)]);
     expectImagesOn([], ['Notice']);
   });
+
+  // Small phones: nothing may overflow, whatever the language, theme or text size.
+  final longTitle = 'عنوان تنبيه طويل a long notification title ' * 6;
+  final longBody = 'وصف تنبيه طويل a long notification description ' * 25;
+
+  Future<void> scrollToEnd(WidgetTester tester, Finder scrollable) async {
+    final position = tester.state<ScrollableState>(scrollable).position;
+    for (var i = 0; i < 100 && position.extentAfter > 0; i++) {
+      await tester.drag(scrollable, const Offset(0, -400));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(position.extentAfter, 0);
+  }
+
+  for (final language in ['ar', 'en']) {
+    for (final dark in [false, true]) {
+      for (final scale in [1.0, 1.3, 2.0, 3.0]) {
+        imageTest('$language 320x640 dark=$dark textScale=$scale', (
+          tester,
+        ) async {
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          tester.view.padding = const FakeViewPadding(top: 24);
+          // A link, a picture; a broken picture, no link; long text, neither.
+          // The old one shows a full date, the widest form of the time.
+          await pumpInbox(
+            tester,
+            language: language,
+            dark: dark,
+            size: const Size(320, 640),
+            notices: [
+              {
+                ...notice(id: 'linked', title: longTitle, img: good),
+                'desc': longBody,
+                'url': 'https://example.com',
+                'urlType': 'external',
+                'createdAt': '2025-11-25T12:00:00.000Z',
+              },
+              notice(id: 'broken', title: 'Short', img: broken),
+              notice(id: 'plain', title: longTitle, desc: longBody),
+            ],
+          );
+          final list = find
+              .descendant(
+                of: find.byType(ListView),
+                matching: find.byType(Scrollable),
+              )
+              .first;
+
+          final picture = tester.widget<RawImage>(find.byType(RawImage).first);
+          expect(picture.fit, BoxFit.contain);
+          expect(
+            tester.getSize(find.byType(RawImage).first).height,
+            lessThanOrEqualTo(180),
+          );
+
+          // The list scrolls to its last notice, which has no link.
+          await scrollToEnd(tester, list);
+          final last = find.text(longTitle).last;
+          await tester.ensureVisible(last);
+          await tester.pump();
+          await tester.tap(last);
+          await tester.pumpAndSettle();
+
+          // Its full text can be read in the dialog, and the dialog closes.
+          final dialog = find.byType(AlertDialog);
+          final body = find.descendant(
+            of: dialog,
+            matching: find.text(longBody),
+          );
+          await scrollToEnd(
+            tester,
+            find
+                .descendant(of: dialog, matching: find.byType(Scrollable))
+                .first,
+          );
+          final close = find.descendant(
+            of: dialog,
+            matching: find.byType(TextButton),
+          );
+          expect(
+            tester.getBottomLeft(body).dy,
+            lessThanOrEqualTo(tester.getTopLeft(close).dy),
+          );
+          await tester.tap(close);
+          await tester.pumpAndSettle();
+          expect(dialog, findsNothing);
+        });
+      }
+    }
+  }
+
+  for (final language in ['ar', 'en']) {
+    testWidgets(
+      '$language ordinary screen keeps the header and footer layout',
+      (tester) async {
+        await pumpInbox(
+          tester,
+          language: language,
+          size: const Size(390, 844),
+          frames: 2,
+          notices: [
+            {...notice(), 'urlType': 'external'},
+            {
+              ...notice(id: 'n2', title: 'No kind'),
+              'urlType': '',
+              'createdAt': '2025-11-25T12:00:00.000Z',
+            },
+          ],
+        );
+        expect(
+          tester.getSize(find.byType(MyAppHeader)).height,
+          closeTo(390 * .17 + 7, .01),
+        );
+        final kind = tester.getCenter(
+          find.text(language == 'en' ? 'External link' : 'رابط خارجي'),
+        );
+        final time = tester.getCenter(
+          find.text(language == 'en' ? 'Now' : 'الآن'),
+        );
+        expect(kind.dy, closeTo(time.dy, 1));
+        expect(kind.dx < time.dx, language == 'en');
+        // Without a kind label the time stays at the end of its line.
+        double endEdge(String text) => language == 'en'
+            ? tester.getBottomRight(find.text(text)).dx
+            : tester.getBottomLeft(find.text(text)).dx;
+        expect(
+          endEdge('25/11/2025'),
+          closeTo(endEdge(language == 'en' ? 'Now' : 'الآن'), .5),
+        );
+      },
+    );
+  }
 }

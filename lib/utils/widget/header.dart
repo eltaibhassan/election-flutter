@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:election/controllers/voters_controller.dart';
 import 'package:election/screens/electoral_profile/electoral_profile_widgets.dart';
 import 'package:election/screens/more/notification.dart';
@@ -8,6 +10,7 @@ import 'package:election/controllers/theme_setting_controller.dart';
 import 'package:election/utils/constants/color.dart';
 import 'package:election/utils/constants/image_string.dart';
 import 'package:election/utils/constants/sizes.dart';
+import 'package:election/utils/style/icon_theme.dart';
 
 class MyAppHeader extends StatelessWidget implements PreferredSizeWidget {
   final String title;
@@ -34,7 +37,19 @@ class MyAppHeader extends StatelessWidget implements PreferredSizeWidget {
     final baseHeight = main && home ? width * .24 : width * .17;
     final extraHeight =
         enableSearch && VoterController.instance.isSearching == true ? 50 : 7;
-    return Size.fromHeight(baseHeight + extraHeight);
+    final height = baseHeight + extraHeight;
+    if (main) return Size.fromHeight(height);
+    // A header with a close button must also hold that icon and the title on
+    // narrow screens and with large system text. 1.34 is the title's line
+    // height; 42 is the padding and spacing around the row (5 + 15 + 10 + 12).
+    final title =
+        WidgetsBinding.instance.platformDispatcher.scaleFontSize(width * .05) *
+        1.34;
+    final row = math.max(
+      MyIconTheme.lightIconTheme.size!,
+      title.ceilToDouble(),
+    );
+    return Size.fromHeight(math.max(height, row + 42));
   }
 
   bool get _isLight => ThemeSettingController.instance.isLightTheme;

@@ -79,7 +79,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                                 const SizedBox(height: 10),
                             itemBuilder: (_, index) {
                               final item = items[index];
-                              return _NotificationTile(item: item);
+                              return _NotificationTile(
+                                key: ValueKey(item.id),
+                                item: item,
+                              );
                             },
                           ),
                         ),
@@ -139,7 +142,7 @@ class _NotificationsSummaryBar extends StatelessWidget {
 class _NotificationTile extends StatelessWidget {
   final NotificationModel item;
 
-  const _NotificationTile({required this.item});
+  const _NotificationTile({super.key, required this.item});
 
   @override
   Widget build(BuildContext context) {
@@ -237,7 +240,10 @@ class _NotificationTile extends StatelessWidget {
                         height: 1.35,
                       ),
                     ),
-                    _NotificationImage(mediaUrl: item.img),
+                    _NotificationImage(
+                      key: ValueKey(item.img),
+                      mediaUrl: item.img,
+                    ),
                     const SizedBox(height: 10),
                     Row(
                       children: [
@@ -291,7 +297,7 @@ class _NotificationTile extends StatelessWidget {
 class _NotificationImage extends StatefulWidget {
   final String mediaUrl;
 
-  const _NotificationImage({required this.mediaUrl});
+  const _NotificationImage({super.key, required this.mediaUrl});
 
   @override
   State<_NotificationImage> createState() => _NotificationImageState();

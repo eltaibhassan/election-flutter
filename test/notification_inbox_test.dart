@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -23,6 +25,61 @@ class _Theme extends ThemeSettingController {
   @override
   // ignore: must_call_super
   void onInit() {}
+}
+
+/// Serves a 1x1 PNG for paths ending in `good*.png` and 404 for everything else,
+/// so an image in a test can really load or really fail.
+class _ImageClient implements HttpClient {
+  @override
+  Future<HttpClientRequest> getUrl(Uri url) async =>
+      _ImageRequest(url.pathSegments.last.startsWith('good'));
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+class _ImageRequest implements HttpClientRequest {
+  _ImageRequest(this.found);
+  final bool found;
+  @override
+  final HttpHeaders headers = _ImageHeaders();
+  @override
+  Future<HttpClientResponse> close() async => _ImageResponse(found);
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+class _ImageHeaders implements HttpHeaders {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+class _ImageResponse extends Stream<List<int>> implements HttpClientResponse {
+  _ImageResponse(this.found);
+  final bool found;
+  static final _png = base64Decode(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  );
+  @override
+  int get statusCode => found ? HttpStatus.ok : HttpStatus.notFound;
+  @override
+  int get contentLength => found ? _png.length : 0;
+  @override
+  HttpClientResponseCompressionState get compressionState =>
+      HttpClientResponseCompressionState.notCompressed;
+  @override
+  StreamSubscription<List<int>> listen(
+    void Function(List<int>)? onData, {
+    Function? onError,
+    void Function()? onDone,
+    bool? cancelOnError,
+  }) => Stream<List<int>>.fromIterable([if (found) _png]).listen(
+    onData,
+    onError: onError,
+    onDone: onDone,
+    cancelOnError: cancelOnError,
+  );
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
 }
 
 void main() {
@@ -332,9 +389,123 @@ void main() {
     final image = tester.widget<CachedNetworkImage>(
       find.byType(CachedNetworkImage),
     );
-    expect(image.imageUrl, resolveMediaUrl('/api/storage/notifications/a.webp'));
+    expect(
+      image.imageUrl,
+      resolveMediaUrl('/api/storage/notifications/a.webp'),
+    );
     expect(image.fit, BoxFit.contain);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  // F8: a failed image must not be carried over to another notice or image.
+  const broken = '/api/storage/voters/broken.png';
+  const good = '/api/storage/voters/good.png';
+
+  Future<void> settle(WidgetTester tester) async {
+    for (var i = 0; i < 8; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
+  Future<void> refresh(
+    WidgetTester tester,
+    List<Map<String, dynamic>> notices,
+  ) async {
+    Api.dioClient.httpClientAdapter = MockApiAdapter(
+      (_) => jsonResponse({
+        'ok': true,
+        'data': notices,
+        'meta': {'page': 1, 'pages': 1, 'total': notices.length},
+      }),
+    );
+    await tester.runAsync(
+      () => NotificationController.instance.getNotifications(fresh: true),
+    );
+    await settle(tester);
+  }
+
+  /// Exactly the named notices show a decoded picture.
+  void expectImagesOn(List<String> titles, List<String> all) {
+    for (final title in all) {
+      final tile = find.ancestor(
+        of: find.text(title),
+        matching: find.byType(InkWell),
+      );
+      final decoded = find.descendant(
+        of: tile,
+        matching: find.byWidgetPredicate(
+          (w) => w is RawImage && w.image != null,
+        ),
+      );
+      expect(
+        decoded,
+        titles.contains(title) ? findsOneWidget : findsNothing,
+        reason: title,
+      );
+    }
+  }
+
+  void imageTest(String name, Future<void> Function(WidgetTester) body) {
+    testWidgets(name, (tester) async {
+      debugNetworkImageHttpClientProvider = _ImageClient.new;
+      try {
+        await body(tester);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      } finally {
+        debugNetworkImageHttpClientProvider = null;
+        imageCache.clear();
+        imageCache.clearLiveImages();
+      }
+    });
+  }
+
+  imageTest('a failed image does not hide another notice image', (
+    tester,
+  ) async {
+    await pumpInbox(
+      tester,
+      notices: [
+        notice(id: 'a', title: 'Broken', img: broken),
+        notice(id: 'b', title: 'Good', img: good),
+      ],
+    );
+    expectImagesOn(['Good'], ['Broken', 'Good']);
+  });
+
+  imageTest('a refresh that inserts or reorders notices keeps each image', (
+    tester,
+  ) async {
+    final old = notice(id: 'a', title: 'Broken', img: broken);
+    final added = notice(id: 'b', title: 'Good', img: good);
+    await pumpInbox(tester, notices: [old]);
+    expectImagesOn([], ['Broken']);
+
+    await refresh(tester, [added, old]);
+    expectImagesOn(['Good'], ['Good', 'Broken']);
+
+    await refresh(tester, [old, added]);
+    expectImagesOn(['Good'], ['Good', 'Broken']);
+
+    await refresh(tester, [added, old]);
+    expectImagesOn(['Good'], ['Good', 'Broken']);
+  });
+
+  imageTest('a new image reference clears the earlier failure', (tester) async {
+    await pumpInbox(
+      tester,
+      notices: [notice(title: 'Notice', img: broken)],
+    );
+    expectImagesOn([], ['Notice']);
+
+    await refresh(tester, [notice(title: 'Notice', img: good)]);
+    expectImagesOn(['Notice'], ['Notice']);
+
+    await refresh(tester, [notice(title: 'Notice', img: broken)]);
+    expectImagesOn([], ['Notice']);
   });
 }

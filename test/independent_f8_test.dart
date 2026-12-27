@@ -8,8 +8,6 @@ import 'package:election/controllers/theme_setting_controller.dart';
 import 'package:election/controllers/voters_controller.dart';
 import 'package:election/localization/translate.dart';
 import 'package:election/screens/more/notification.dart';
-import 'package:election/session.dart';
-import 'package:election/utils/style/theme.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';

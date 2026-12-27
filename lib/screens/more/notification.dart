@@ -1,3 +1,8 @@
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:election/controllers/auth_rep.dart';
+import 'package:election/media_url.dart';
+import 'package:election/session.dart';
 import 'package:election/utils/widget/refresh_notice.dart';
 import 'package:election/utils/function/pub_funtion.dart';
 import 'package:election/controllers/root_controller.dart';
@@ -35,9 +40,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
     return RefreshNotice(
       child: Scaffold(
-        appBar: MyAppHeader(title: "التنبيهات".tr, width: size.width),
-
-        // appBar: AppBar(title: const Text('التنبيهات'), centerTitle: true),
+        appBar: MyAppHeader(
+          title: 'notification_inbox_title'.tr,
+          width: size.width,
+        ),
         body: PlatformRestrictionGate(
           child: Obx(() {
             final isLoading = controller.isLoading;
@@ -120,7 +126,7 @@ class _NotificationsSummaryBar extends StatelessWidget {
           const SizedBox(width: 12),
           Expanded(
             child: Text(
-              'لديك ${items.length} تنبيه',
+              'notification_inbox_count'.trParams({'count': '${items.length}'}),
               style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700),
             ),
           ),
@@ -211,7 +217,7 @@ class _NotificationTile extends StatelessWidget {
                       children: [
                         Expanded(
                           child: Text(
-                            title.isEmpty ? 'بدون عنوان' : title,
+                            title.isEmpty ? 'notification_untitled'.tr : title,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: t.titleSmall?.copyWith(
@@ -223,7 +229,7 @@ class _NotificationTile extends StatelessWidget {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      body.isEmpty ? 'لا يوجد محتوى للتنبيه' : body,
+                      body.isEmpty ? 'notification_no_content'.tr : body,
                       maxLines: 3,
                       overflow: TextOverflow.ellipsis,
                       style: t.bodyMedium?.copyWith(
@@ -231,25 +237,34 @@ class _NotificationTile extends StatelessWidget {
                         height: 1.35,
                       ),
                     ),
+                    _NotificationImage(mediaUrl: item.img),
                     const SizedBox(height: 10),
                     Row(
                       children: [
                         if (type.isNotEmpty)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: c.surfaceContainerHighest.withValues(
-                                alpha: 0.65,
+                          Flexible(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
                               ),
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Text(
-                              type,
-                              style: t.bodySmall?.copyWith(
-                                fontWeight: FontWeight.w600,
+                              decoration: BoxDecoration(
+                                color: c.surfaceContainerHighest.withValues(
+                                  alpha: 0.65,
+                                ),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                type == 'external'
+                                    ? 'notification_external_link'.tr
+                                    : type == 'internal'
+                                    ? 'notification_internal_link'.tr
+                                    : type,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: t.bodySmall?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                             ),
                           ),
@@ -269,6 +284,106 @@ class _NotificationTile extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _NotificationImage extends StatefulWidget {
+  final String mediaUrl;
+
+  const _NotificationImage({required this.mediaUrl});
+
+  @override
+  State<_NotificationImage> createState() => _NotificationImageState();
+}
+
+class _NotificationImageState extends State<_NotificationImage> {
+  var _failed = false;
+
+  void _hide() {
+    if (_failed || !mounted) return;
+    setState(() => _failed = true);
+  }
+
+  void _hideAfterFrame() {
+    WidgetsBinding.instance.addPostFrameCallback((_) => _hide());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_failed) return const SizedBox.shrink();
+
+    final url = resolveMediaUrl(widget.mediaUrl);
+    if (url.isEmpty) return const SizedBox.shrink();
+
+    final Widget image;
+    if (isPrivateMedia(url)) {
+      image = _PrivateNotificationImage(url: url, onError: _hideAfterFrame);
+    } else {
+      image = CachedNetworkImage(
+        imageUrl: url,
+        fit: BoxFit.contain,
+        width: double.infinity,
+        placeholder: (_, _) => const SizedBox(
+          height: 72,
+          child: Center(child: CupertinoActivityIndicator()),
+        ),
+        errorListener: (_) => _hideAfterFrame(),
+        errorWidget: (_, _, _) {
+          _hideAfterFrame();
+          return const SizedBox.shrink();
+        },
+      );
+    }
+
+    return Padding(
+      key: const ValueKey('notification-image'),
+      padding: const EdgeInsets.only(top: 10),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 180),
+          child: image,
+        ),
+      ),
+    );
+  }
+}
+
+class _PrivateNotificationImage extends StatelessWidget {
+  final String url;
+  final VoidCallback onError;
+
+  const _PrivateNotificationImage({required this.url, required this.onError});
+
+  @override
+  Widget build(BuildContext context) {
+    final epoch = SessionEpoch.value;
+    return FutureBuilder<String>(
+      future: AuthenController.instance.refreshTokenIfNeeded(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const SizedBox(
+            height: 72,
+            child: Center(child: CupertinoActivityIndicator()),
+          );
+        }
+        final token = snapshot.data ?? '';
+        if (token.isEmpty || epoch != SessionEpoch.value) {
+          onError();
+          return const SizedBox.shrink();
+        }
+        return Image.network(
+          url,
+          headers: {'Authorization': 'Bearer $token'},
+          fit: BoxFit.contain,
+          width: double.infinity,
+          errorBuilder: (_, _, _) {
+            onError();
+            return const SizedBox.shrink();
+          },
+        );
+      },
     );
   }
 }
@@ -329,13 +444,13 @@ class _NotificationsEmptyView extends StatelessWidget {
         Icon(Icons.notifications_off_outlined, size: 84, color: c.outline),
         const SizedBox(height: 18),
         Text(
-          'لا توجد تنبيهات',
+          'notification_inbox_empty'.tr,
           textAlign: TextAlign.center,
           style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 8),
         Text(
-          'عند وصول أي تنبيهات جديدة ستظهر هنا',
+          'notification_inbox_empty_hint'.tr,
           textAlign: TextAlign.center,
           style: t.bodyMedium?.copyWith(color: c.onSurfaceVariant),
         ),
@@ -373,9 +488,15 @@ String _formatTimeAgo(DateTime? date) {
 
   final diff = DateTime.now().difference(date);
 
-  if (diff.inSeconds < 60) return 'الآن';
-  if (diff.inMinutes < 60) return 'منذ ${diff.inMinutes} دقيقة';
-  if (diff.inHours < 24) return 'منذ ${diff.inHours} ساعة';
-  if (diff.inDays < 7) return 'منذ ${diff.inDays} يوم';
+  if (diff.inSeconds < 60) return 'notification_time_now'.tr;
+  if (diff.inMinutes < 60) {
+    return 'notification_time_minutes'.trParams({'count': '${diff.inMinutes}'});
+  }
+  if (diff.inHours < 24) {
+    return 'notification_time_hours'.trParams({'count': '${diff.inHours}'});
+  }
+  if (diff.inDays < 7) {
+    return 'notification_time_days'.trParams({'count': '${diff.inDays}'});
+  }
   return '${date.day}/${date.month}/${date.year}';
 }

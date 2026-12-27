@@ -1,4 +1,16 @@
 Map<String, String> arabic = {
+  'notification_inbox_title': 'التنبيهات',
+  'notification_inbox_count': 'لديك @count تنبيه',
+  'notification_untitled': 'بدون عنوان',
+  'notification_no_content': 'لا يوجد محتوى للتنبيه',
+  'notification_external_link': 'رابط خارجي',
+  'notification_internal_link': 'رابط داخل التطبيق',
+  'notification_inbox_empty': 'لا توجد تنبيهات',
+  'notification_inbox_empty_hint': 'عند وصول أي تنبيهات جديدة ستظهر هنا',
+  'notification_time_now': 'الآن',
+  'notification_time_minutes': 'منذ @count دقيقة',
+  'notification_time_hours': 'منذ @count ساعة',
+  'notification_time_days': 'منذ @count يوم',
   'refresh_stale': 'التحديثات غير متاحة مؤقتاً. لا تزال البيانات الحالية معروضة. اسحب للتحديث لإعادة المحاولة.',
   'selection_changed_review':
       'تغيرت بيانات الانتخابات. راجع المرشحين المحددين قبل إرسال صوتك.',

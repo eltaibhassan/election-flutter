@@ -28,4 +28,17 @@ void main() {
     expect(item.titleFor('en'), 'ترشيح');
     expect(item.descFor(null), 'قام الناخب أحمد بترشيحك.');
   });
+
+  test('reads the optional img field and treats missing values as empty', () {
+    expect(
+      NotificationModel.fromJson({
+        ..._json(),
+        'img': ' /api/storage/notifications/a.webp ',
+      }).img,
+      '/api/storage/notifications/a.webp',
+    );
+    expect(NotificationModel.fromJson(_json()).img, '');
+    expect(NotificationModel.fromJson({..._json(), 'img': null}).img, '');
+    expect(NotificationModel.fromJson({..._json(), 'img': ''}).img, '');
+  });
 }

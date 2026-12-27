@@ -94,7 +94,7 @@ class NotificationModel {
   factory NotificationModel.fromJson(Map<String, dynamic> json) {
     return NotificationModel(
       id: (json['_id'] ?? '').toString(),
-      img: (json['img'] ?? '').toString(),
+      img: (json['img'] ?? '').toString().trim(),
       title: (json['title'] ?? '').toString(),
       desc: (json['desc'] ?? '').toString(),
       voterId: (json['voterId'] ?? '').toString(),

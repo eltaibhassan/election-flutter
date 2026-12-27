@@ -111,6 +111,8 @@ class _AppealBottomSheetState extends State<AppealBottomSheet> {
       for (final image in List.of(PackageInfoController.instance.images)) {
         final formData = dio.FormData.fromMap({
           'file': await dio.MultipartFile.fromFile(image.path),
+          // As on the web: the appeals folder is what appeal reviewers may open.
+          'directory': 'appeals',
         });
 
         final fileUrl = await Api.uploadFile(

@@ -40,7 +40,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart'
     as flutter_l10n;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:get/get.dart';
+import 'package:get/get.dart' hide FormData;
+import 'package:image_picker/image_picker.dart' show XFile;
 import 'package:material_ui/material_ui.dart' as mui;
 
 class _FakeTheme extends ThemeSettingController {
@@ -1361,6 +1362,51 @@ void main() {
         expect(profile().select('dA'), ProfileSwitchOutcome.needsConfirmation);
       },
     );
+
+    testWidgets('an attachment is uploaded to the private appeals folder', (
+      tester,
+    ) async {
+      final folder = Directory.systemTemp.createTempSync('appeal');
+      addTearDown(() => folder.deleteSync(recursive: true));
+      final picked = File('${folder.path}/proof.png')
+        ..writeAsBytesSync(
+          base64Decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+          ),
+        );
+      const stored = '/api/storage/appeals/proof.webp';
+      adapter.routes['POST /api/appapi/storage/'] = (_) =>
+          _json(200, {'ok': true, 'fileUrl': stored});
+      adapter.routes['POST /api/appapi/appeal/'] = (_) => _json(200, _ok({}));
+      routeDelegations(_delegations(assigned: [_assigned('dA', 'Alice')]));
+      setData([_assigned('dA', 'Alice')]);
+      profile().selectedDelegationId.value = 'dA';
+      phone(tester);
+
+      await tester.pumpWidget(
+        _app(
+          const SizedBox(
+            height: 800,
+            child: AppealBottomSheet(type: 'Member', title: 'Appeal'),
+          ),
+        ),
+      );
+      PackageInfoController.instance.addImage(XFile(picked.path));
+      await tester.enterText(find.byType(EditableText).first, 'objection text');
+      await tester.pump();
+      await tester.ensureVisible(find.byType(MyElevatedButton));
+      await tester.pump();
+      await tapAsync(tester, find.byType(MyElevatedButton));
+
+      final upload =
+          adapter.bodies['POST /api/appapi/storage/']!.single as FormData;
+      expect(Map.fromEntries(upload.fields), {'directory': 'appeals'});
+      expect(upload.files.single.key, 'file');
+      final appeal = adapter.bodies['POST /api/appapi/appeal/']!.single as Map;
+      expect(appeal['attachments'], [stored]);
+      expect(appeal['delegationId'], 'dA');
+      expect(snacks.single, startsWith('ok:'));
+    });
   });
 
   // -------------------------------------------------------------------------

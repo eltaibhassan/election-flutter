@@ -34,6 +34,10 @@ class AuthenController extends GetxController {
 
   final isLoadingUser = false.obs;
 
+  /// Why the election's login window ended the session (an error code, also a
+  /// translation key). The welcome screen shows it until the next sign-in.
+  final loginNotice = RxnString();
+
   FirebaseAuth get _auth => _authOverride ?? FirebaseAuth.instance;
 
   final Rxn<User> firebaseUser = Rxn<User>();
@@ -49,6 +53,22 @@ class AuthenController extends GetxController {
   static const int maxAttempts = 5;
   static const Duration attemptWindow = Duration(minutes: 15);
   static const Duration lockoutDuration = Duration(minutes: 30);
+
+  @override
+  void onInit() {
+    super.onInit();
+    Api.onLoginWindowClosed = _onLoginWindowClosed;
+  }
+
+  void _onLoginWindowClosed(String code) => unawaited(endForLoginWindow(code));
+
+  /// The server refused the voter, or the window's deadline passed: sign out
+  /// and keep the reason. Safe to call repeatedly; only one logout runs.
+  Future<void> endForLoginWindow(String code) async {
+    if (_loggingOut || !isLoggedIn) return;
+    loginNotice.value = code;
+    await logout();
+  }
 
   @override
   void onReady() {
@@ -80,6 +100,9 @@ class AuthenController extends GetxController {
       s.cancel();
     }
     _attemptHistory.clear();
+    if (Api.onLoginWindowClosed == _onLoginWindowClosed) {
+      Api.onLoginWindowClosed = null;
+    }
     super.onClose();
   }
 

@@ -2,6 +2,7 @@ import 'package:election/screens/more/privacy.dart';
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
+import 'package:election/controllers/auth_rep.dart';
 import 'package:election/controllers/theme_setting_controller.dart';
 import 'package:election/screens/auth/phone_auth_screen.dart';
 import 'package:election/screens/more/terms_and_conditions.dart';
@@ -64,6 +65,8 @@ class WelcomeScreen extends StatelessWidget {
 
                     const SizedBox(height: 16),
 
+                    const LoginWindowNotice(),
+
                     // Copy
                     _ConsentParagraph(),
                     const SizedBox(height: 24),
@@ -74,8 +77,12 @@ class WelcomeScreen extends StatelessWidget {
                       child: MyElevatedButton(
                         vpadding: 4,
                         iconData: Icons.check_rounded,
-                        onPressed: () =>
-                            Get.offAll(() => const PhoneAuthScreen()),
+                        onPressed: () {
+                          if (Get.isRegistered<AuthenController>()) {
+                            AuthenController.instance.loginNotice.value = null;
+                          }
+                          Get.offAll(() => const PhoneAuthScreen());
+                        },
                         lable: "agree_and_continue".tr,
                       ),
                     ),
@@ -118,6 +125,38 @@ class WelcomeScreen extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// Says why the voter's session was just ended by the login window.
+class LoginWindowNotice extends StatelessWidget {
+  const LoginWindowNotice({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    if (!Get.isRegistered<AuthenController>()) return const SizedBox.shrink();
+    final colors = Theme.of(context).colorScheme;
+    return Obx(() {
+      final code = AuthenController.instance.loginNotice.value;
+      if (code == null) return const SizedBox.shrink();
+      return Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(bottom: 16),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: colors.errorContainer,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Text(
+          code.tr,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            color: colors.onErrorContainer,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      );
+    });
   }
 }
 

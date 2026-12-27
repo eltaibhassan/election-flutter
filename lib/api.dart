@@ -93,6 +93,10 @@ class Api {
   /// rejected with `VOTER_PLATFORM_NOT_ALLOWED`.
   static void Function(String? mode)? onPlatformRestricted;
 
+  /// Called with `LOGIN_PERIOD_INACTIVE` or `LOGIN_PERIOD_ENDED` when the
+  /// server refuses the voter because of the election's login window.
+  static void Function(String code)? onLoginWindowClosed;
+
   static ApiException toApiException(dynamic e) {
     if (e is ApiException) return e;
     if (e is dio.DioException) {
@@ -106,6 +110,10 @@ class Api {
       if ((requestEpoch == null || requestEpoch == SessionEpoch.value) &&
           parsed.code == 'VOTER_PLATFORM_NOT_ALLOWED') {
         onPlatformRestricted?.call(parsed.fields['voterAccessMode']);
+      }
+      if ((requestEpoch == null || requestEpoch == SessionEpoch.value) &&
+          loginWindowCodes.contains(parsed.code)) {
+        onLoginWindowClosed?.call(parsed.code!);
       }
       return ApiException(
         parsed.messageKey,
@@ -125,8 +133,9 @@ class Api {
   }
 
   /// A rejected realtime stream carries its error as an unread byte stream, so
-  /// the machine code is read here (bounded). True for a platform denial,
-  /// which the caller must not treat as an authentication failure.
+  /// the machine code is read here (bounded). True for a platform or login
+  /// window denial, which the caller must not treat as an authentication
+  /// failure.
   static Future<bool> isPlatformDenied(dio.DioException error) async {
     try {
       final data = error.response?.data;
@@ -140,6 +149,10 @@ class Api {
       }
       final err = body is Map ? body['error'] : null;
       final code = err is Map ? err['code'] : null;
+      if (loginWindowCodes.contains(code)) {
+        onLoginWindowClosed?.call(code as String);
+        return true;
+      }
       if (code != 'VOTER_PLATFORM_NOT_ALLOWED') return false;
       final fields = err is Map ? err['fields'] : null;
       onPlatformRestricted?.call(
@@ -179,6 +192,10 @@ class Api {
     if (ex.message == 'REQUEST_CANCELLED') return;
     // The restriction screen already explains it: no toast per background request.
     if (ex.kind == ApiErrorKind.platformRestricted) return;
+    // The session is ending and the welcome screen says why.
+    if (onLoginWindowClosed != null && loginWindowCodes.contains(ex.code)) {
+      return;
+    }
     final key = ex.message.trim().isEmpty
         ? 'unknown_error_occurred'
         : ex.message;

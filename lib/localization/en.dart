@@ -158,6 +158,8 @@ Map<String, String> english = {
   "GATEWAY_TIMEOUT":
       "The service is temporarily unavailable. Please try again later.",
   "LOGIN_PERIOD_INACTIVE": "No election is available for sign-in right now.",
+  "LOGIN_PERIOD_ENDED":
+      "Sorry, the period for accessing the election has ended",
   "voting_disabled": "Voting is not enabled for this election.",
   "VOTING_DISABLED": "Voting is not enabled for this election.",
   "voting_stage_not_active": "The voting stage is not active.",

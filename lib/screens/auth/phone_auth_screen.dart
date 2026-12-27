@@ -237,6 +237,10 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen> {
       buildSnackError(desc: 'login_period_not_active'.tr);
       return;
     }
+    if (status == 'LOGIN_PERIOD_ENDED') {
+      buildSnackError(desc: 'LOGIN_PERIOD_ENDED'.tr);
+      return;
+    }
     if (status != 'Ok') {
       buildSnackError(desc: 'unknown_error_occurred'.tr);
       return;

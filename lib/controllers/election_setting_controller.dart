@@ -9,6 +9,7 @@ import 'package:election/realtime/state.dart';
 import 'dart:async';
 
 import 'package:election/api.dart';
+import 'package:election/api_error.dart';
 import 'package:election/controllers/delegation_controller.dart';
 import 'package:election/controllers/electoral_profile_controller.dart';
 import 'package:election/controllers/user_controller.dart';
@@ -60,6 +61,13 @@ class ElectionSettingController extends GetxController
   RxnString get errorKey => fetchState.error;
   Timer? _accessRefresh;
   Timer? _stageBoundary;
+
+  /// Ends the session at `loginEndDate`, without waiting for a refresh. The
+  /// time left comes from the server's timestamp, never the device date.
+  Timer? _loginDeadline;
+  int _loginDeadlineAt = 0;
+  bool _confirmingLoginEnd = false;
+  static const loginConfirmTimeout = Duration(seconds: 8);
   bool _fetching = false;
   Completer<void>? _fetchSettled;
   int _requestGeneration = 0;
@@ -103,7 +111,13 @@ class ElectionSettingController extends GetxController
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && _electionSettings.value != null) {
-      unawaited(getElectionSettings());
+      // Timers may not have run while the app slept.
+      if (_loginDeadlineAt > 0 &&
+          DateTime.now().millisecondsSinceEpoch >= _loginDeadlineAt) {
+        unawaited(_confirmLoginEnd());
+      } else {
+        unawaited(getElectionSettings());
+      }
     }
   }
 
@@ -113,6 +127,7 @@ class ElectionSettingController extends GetxController
     _requestGeneration++;
     fetchState.reset();
     _stageBoundary?.cancel();
+    _cancelLoginDeadline();
     _accessRefresh?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     if (Api.onAttendanceRequired == markAttendanceDenied) {
@@ -138,6 +153,8 @@ class ElectionSettingController extends GetxController
     _fetchSettled = null;
     _fetching = false;
     _stageBoundary?.cancel();
+    _cancelLoginDeadline();
+    _confirmingLoginEnd = false;
     _accessRefresh?.cancel();
     _accessRefresh = null;
     attendanceDenied.value = false;
@@ -165,6 +182,62 @@ class ElectionSettingController extends GetxController
           }
         },
       );
+    }
+  }
+
+  void _cancelLoginDeadline() {
+    _loginDeadline?.cancel();
+    _loginDeadline = null;
+    _loginDeadlineAt = 0;
+  }
+
+  static int _serverNow(ElectionSettingModel settings) {
+    final checkedAt = settings.platformAccess?.checkedAt ?? 0;
+    return checkedAt > 0 ? checkedAt : settings.stageAccess?.checkedAt ?? 0;
+  }
+
+  /// [settings] has just arrived from the server.
+  void _scheduleLoginDeadline(ElectionSettingModel settings) {
+    _cancelLoginDeadline();
+    final serverNow = _serverNow(settings);
+    if (settings.loginEndDate <= 0 || serverNow <= 0) return;
+    final left = settings.loginEndDate - serverNow;
+    final wait = left > 0 ? left : 0;
+    _loginDeadlineAt = DateTime.now().millisecondsSinceEpoch + wait;
+    _loginDeadline = Timer(
+      Duration(milliseconds: wait + 100),
+      () => unawaited(_confirmLoginEnd()),
+    );
+  }
+
+  /// The window should be over. The server is asked once, so an extension made
+  /// meanwhile is honoured; if it cannot answer, the session ends.
+  Future<void> _confirmLoginEnd() async {
+    if (_confirmingLoginEnd) return;
+    _confirmingLoginEnd = true;
+    final epoch = SessionEpoch.value;
+    try {
+      final res = await Api.getApi(path: Paths.electionSettings)
+          .timeout(loginConfirmTimeout);
+      if (epoch != SessionEpoch.value) return;
+      final data = res.data is Map ? res.data['data'] : null;
+      if (data is! Map<String, dynamic>) throw ApiException('INVALID_RESPONSE');
+      final next = ElectionSettingModel.fromJson(data);
+      if (next.loginEndDate > 0 && next.loginEndDate <= _serverNow(next)) {
+        Api.onLoginWindowClosed?.call('LOGIN_PERIOD_ENDED');
+        return;
+      }
+      _scheduleLoginDeadline(next);
+      // The screens take the new settings too.
+      unawaited(getElectionSettings());
+    } catch (e) {
+      // A refusal by the window itself was already reported with its own code.
+      final reported = e is ApiException && loginWindowCodes.contains(e.code);
+      if (epoch == SessionEpoch.value && !reported) {
+        Api.onLoginWindowClosed?.call('LOGIN_PERIOD_ENDED');
+      }
+    } finally {
+      if (epoch == SessionEpoch.value) _confirmingLoginEnd = false;
     }
   }
 
@@ -251,6 +324,7 @@ class ElectionSettingController extends GetxController
             unawaited(DelegationController.instance.fetch());
           }
           _scheduleStageBoundary(next);
+          _scheduleLoginDeadline(next);
           _accessRefresh ??= Timer.periodic(const Duration(seconds: 15), (_) {
             if (WidgetsBinding.instance.lifecycleState ==
                     AppLifecycleState.resumed &&

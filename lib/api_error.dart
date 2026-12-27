@@ -113,6 +113,14 @@ const businessErrorKeys = <String>{
   'INVALID_CANDIDATES',
   'ELECTION_SETTINGS_INVALID',
   'LOGIN_PERIOD_INACTIVE',
+  'LOGIN_PERIOD_ENDED',
+};
+
+/// Codes meaning the election's login window has not opened or is over: the
+/// voter's session must end.
+const loginWindowCodes = <String>{
+  'LOGIN_PERIOD_INACTIVE',
+  'LOGIN_PERIOD_ENDED',
 };
 
 /// Plain-English messages the backend currently returns inside a generic
@@ -146,6 +154,7 @@ const codeMessageKeys = <String, String>{
   'ELECTION_NOT_FOUND': 'no_stage_found',
   'NO_ACTIVE_STAGE': 'no_stage_found',
   'LOGIN_PERIOD_INACTIVE': 'LOGIN_PERIOD_INACTIVE',
+  'LOGIN_PERIOD_ENDED': 'LOGIN_PERIOD_ENDED',
   'STAGE_ACTION_NOT_ALLOWED': 'stage_action_not_allowed',
   'ACTION_NOT_ALLOWED': 'action_not_allowed',
   'PROTECTED_FIELD': 'action_not_allowed',
